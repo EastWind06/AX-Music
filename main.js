@@ -189,6 +189,8 @@ function startLxSource() {
     console.log('[LXSource] 已加载:', lxMeta && lxMeta.name, 'v' + (lxMeta && lxMeta.version),
       '平台:', Object.keys((meta && meta.sources) || {}).join(','),
       '脚本:', path.basename(scriptPath));
+    // 主动通知渲染进程：音源就绪后刷新底部状态/菜单（避免一直显示「未加载音源」）
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('lx:source-ready');
   } catch (e) {
     console.error('[LXSource] 加载失败:', e.message);
     lxSource = null;
