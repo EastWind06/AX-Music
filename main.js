@@ -261,6 +261,8 @@ function registerIPC() {
 
   ipcMain.handle('data:get', () => readData());
   ipcMain.handle('data:save', (e, data) => { writeData(data); return true; });
+  // 同步保存：窗口关闭瞬间使用，保证退出前数据落盘
+  ipcMain.on('data:save-sync', (e, data) => { try { writeData(data); } catch (err) {} e.returnValue = true; });
   ipcMain.handle('data:path', () => DATA_FILE);
 
   ipcMain.handle('api:status', () => !!musicApi);
