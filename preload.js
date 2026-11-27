@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('melody', {
   // 数据
   getData: () => ipcRenderer.invoke('data:get'),
   saveData: (data) => ipcRenderer.invoke('data:save', data),
+  saveDataSync: (data) => ipcRenderer.sendSync('data:save-sync', data),
   getDataPath: () => ipcRenderer.invoke('data:path'),
 
   // 音源
