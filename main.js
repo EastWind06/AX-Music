@@ -156,6 +156,26 @@ function listSources() {
   return out;
 }
 
+/** 音源未就绪时自动重载：网络抖动导致脚本 init 失败时无需重启软件 */
+let _sourceReloadTimers = [];
+let _sourceFailCount = 0;
+function autoReloadSource() {
+  scheduleSourceReload();
+}
+function scheduleSourceReload() {
+  _sourceReloadTimers.forEach(clearTimeout);
+  _sourceReloadTimers = [];
+  if (_sourceFailCount >= 3) { console.error('[LXSource] 自动重载 3 次仍未就绪，停止重试'); return; }
+  _sourceFailCount++;
+  const n = _sourceFailCount;
+  const timer = setTimeout(() => {
+    if (lxSource && lxSource.ready()) { _sourceFailCount = 0; return; } // 已自行就绪
+    console.log(`[LXSource] 音源未就绪，自动重载（第 ${n}/3 次）`);
+    startLxSource();
+  }, 6000 * n);
+  _sourceReloadTimers.push(timer);
+}
+
 function startLxSource() {
   try {
     ensureSourceDirs();
@@ -189,6 +209,9 @@ function startLxSource() {
     console.log('[LXSource] 已加载:', lxMeta && lxMeta.name, 'v' + (lxMeta && lxMeta.version),
       '平台:', Object.keys((meta && meta.sources) || {}).join(','),
       '脚本:', path.basename(scriptPath));
+    // 音源脚本初始化依赖网络（代理抖动/断网会导致 init 失败）：
+    // 未就绪时自动重载，最多 3 次，避免「必须重启软件才能恢复」
+    autoReloadSource();
     // 主动通知渲染进程：音源就绪后刷新底部状态/菜单（避免一直显示「未加载音源」）
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('lx:source-ready');
   } catch (e) {
