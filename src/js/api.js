@@ -128,6 +128,49 @@ const MusicAPI = (() => {
     return DemoLibrary.getPlaylists().slice(0, limit);
   }
 
+  /** 播放量格式化：16123 -> 1.6万 */
+  function fmtPlayCount(n) {
+    n = Number(n) || 0;
+    if (n >= 100000000) return (n / 100000000).toFixed(1).replace(/\.0$/, '') + '亿';
+    if (n >= 10000) return (n / 10000).toFixed(1).replace(/\.0$/, '') + '万';
+    return String(n);
+  }
+
+  /** 宝藏歌单库：网易云歌单广场的热门歌单（网友创建的真实合集，实时更新）
+   *  offset 支持换一批；短缓存 5 分钟，避免频繁请求 */
+  const treasureCache = new Map(); // offset -> { at, list }
+  async function treasurePlaylists(limit = 10, offset = 0) {
+    const key = 'sq:' + offset;
+    const hit = treasureCache.get(key);
+    if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.list;
+    const mapPl = p => ({
+      id: p.id, name: p.name, cover: p.coverImgUrl || p.picUrl,
+      playCount: p.playCount, trackCount: p.trackCount,
+      creator: (p.creator && p.creator.nickname) || ''
+    });
+    let list = [];
+    try {
+      const res = await call('/top/playlist', { limit, offset, order: 'hot', cat: '全部' });
+      if (res.code === 200 && res.playlists && res.playlists.length) {
+        list = res.playlists.map(mapPl).filter(p => p.id && p.name);
+      }
+    } catch (e) { /* 回落精品歌单 */ }
+    if (!list.length) {
+      try {
+        const res = await call('/top/playlist/highquality', { limit, cat: '全部' });
+        if (res.code === 200 && res.playlists && res.playlists.length) {
+          list = res.playlists.map(mapPl).filter(p => p.id && p.name);
+        }
+      } catch (e) { /* 回落官方推荐 */ }
+    }
+    if (!list.length) {
+      try { list = (await personalizedPlaylists(limit)).filter(p => p.id && !String(p.id).startsWith('demo-')); }
+      catch (e) { /* 放弃 */ }
+    }
+    if (list.length) treasureCache.set(key, { at: Date.now(), list });
+    return list;
+  }
+
   /** 歌单详情（歌曲列表） */
   async function playlistDetail(id) {
     if (String(id).startsWith('demo-')) {
@@ -446,7 +489,7 @@ const MusicAPI = (() => {
   }
 
   return {
-    search, searchPlaylists, personalizedPlaylists, playlistDetail,
+    search, searchPlaylists, personalizedPlaylists, treasurePlaylists, fmtPlayCount, playlistDetail,
     getSongUrl, getSongUrlViaLX, getSongUrls, getLyric, getCover, fixCover, parseLyric, topSongs, getCharts,
     buildCandidatePool, normalizeSong, inferTags, findDemoSubstitute,
     invalidateSongUrl
