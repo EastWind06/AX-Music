@@ -868,7 +868,7 @@ const App = (() => {
       <div class="profile-card">
         <h3>ℹ️ 关于软件</h3>
         <div class="about-row"><span class="about-label">软件名称</span><b>AX Music</b></div>
-        <div class="about-row"><span class="about-label">版本</span><b>v2.0.5</b></div>
+        <div class="about-row"><span class="about-label">版本</span><b>v2.0.6</b></div>
         <div class="about-row"><span class="about-label">软件作用</span><b>本地音乐播放器：多平台搜索播放、歌词与封面、个性化推荐、沉浸式漫游</b></div>
         <div class="about-row"><span class="about-label">作者</span><b>by 东风敬我桂花酒</b></div>
         <div class="about-row"><span class="about-label">开源许可</span><b>Apache License 2.0</b></div>
@@ -1244,6 +1244,21 @@ const App = (() => {
     });
   }
 
+  /* ---------- 播放会话持久化（重启后恢复上次听的歌曲 / 列表 / 进度） ---------- */
+  let lastSessionSaveTs = 0;
+  function saveSessionNow(sync) {
+    try {
+      const st = Player.getState();
+      if (!st.songs || !st.songs.length) return;
+      const sess = { songs: st.songs, index: st.index, mode: st.mode, position: st.position, ts: Date.now() };
+      if (sync) Store.saveSessionSync(sess); else Store.saveSession(sess);
+    } catch (e) {}
+  }
+  function throttleSaveSession() {
+    const now = Date.now();
+    if (now - lastSessionSaveTs > 10000) { lastSessionSaveTs = now; saveSessionNow(); }
+  }
+
   function onPlayerUpdate(info) {
     info = info || {};
     if (info.currentTime !== undefined) {
@@ -1253,18 +1268,21 @@ const App = (() => {
         $('#progress').value = info.progress;
         paintRange($('#progress'));
       }
+      throttleSaveSession(); // 播放中每 10 秒记录一次进度
     }
     if (info.playing !== undefined) {
       $('#playBtn').innerHTML = info.playing
         ? '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>'
         : '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>';
     }
+    if (info.playing === false) saveSessionNow(); // 暂停时立即记录（进度/切歌状态）
     if (info.loading !== undefined) {
       $('#playBtn').classList.toggle('loading', info.loading);
     }
   }
 
   async function onSongChange(song) {
+    saveSessionNow(); // 换歌立即记录新歌与队列
     updatePlayerBar();
     // 沉浸式漫游：同步更新封面、标题、背景
     if (currentView === 'immersive') {
@@ -1554,6 +1572,19 @@ const App = (() => {
     Player.setCallbacks(onPlayerUpdate, onSongChange);
     bindEvents();
     startLyricSync();
+
+    // 恢复上次播放状态：底部栏直接显示上次听的歌曲，点播放继续并跳回上次进度
+    try {
+      const sess = Store.getSession();
+      if (sess && Array.isArray(sess.songs) && sess.songs.length) {
+        Player.restore(sess.songs, sess.index || 0, sess.position || 0, sess.mode);
+        const labels = { loop: '列表循环', shuffle: '随机播放', single: '单曲循环', smart: '智能推荐播放' };
+        const mb = $('#modeBtn');
+        if (mb && sess.mode && labels[sess.mode]) mb.title = labels[sess.mode];
+      }
+    } catch (e) {}
+    // 关闭窗口前同步保存会话，保证进度落盘
+    window.addEventListener('beforeunload', () => { saveSessionNow(true); });
 
     // 侧边栏底部音源状态 + 快切菜单
     await refreshSourceFooter();
