@@ -1,0 +1,454 @@
+/**
+ * MusicAPI - 在线音源封装
+ * 通过 IPC 调用主进程中的 NeteaseCloudMusicApi 服务
+ * 提供搜索、歌单、播放链接、歌词、推荐等接口
+ * 并把原始数据规范化为统一歌曲结构
+ */
+const MusicAPI = (() => {
+  const call = (path, query) => window.melody.api(path, query);
+
+  /** 规范化歌曲对象 */
+  function normalizeSong(raw) {
+    if (!raw) return null;
+    const al = raw.al || raw.album || {};
+    const ar = raw.ar || raw.artists || [];
+    const artists = ar.map(a => a.name).filter(Boolean);
+    return {
+      id: raw.id,
+      title: raw.name || '未知歌曲',
+      artists: artists,
+      artist: artists.join(' / '),
+      album: al.name || '',
+      cover: al.picUrl || raw.picUrl || '',
+      duration: raw.dt || raw.duration || 0,
+      tags: inferTags(raw.name || '', al.name || ''),
+      source: raw.source || 'wy',   // 平台标识，供 LX 音源使用
+      songId: raw.id,
+      raw: raw
+    };
+  }
+
+  /**
+   * 从歌名/专辑名推断风格标签（用于内容推荐）
+   * 实际生产环境应使用音乐特征库，这里用关键词启发式做演示
+   */
+  function inferTags(name, album) {
+    const text = (name + ' ' + album).toLowerCase();
+    const dict = {
+      '流行': ['流行', '情歌', '爱', '心', '温柔', '浪漫'],
+      '摇滚': ['摇滚', 'rock', '狂', '燃', '怒', '自由'],
+      '电子': ['电子', 'edm', '舞曲', 'remix', '电音', 'dj'],
+      '古风': ['古风', '墨', '长安', '山河', '江湖', '倾城', '烟花', '国风'],
+      '说唱': ['说唱', 'rap', 'hiphop', '嘻哈'],
+      '民谣': ['民谣', '远方', '姑娘', '酒', '青春', '风'],
+      '抒情': ['抒情', '伤感', '泪', '错过', '回忆', '遗憾', '孤单'],
+      '励志': ['励志', '梦想', '希望', '光', '勇敢', '明天', 'star'],
+      '轻音乐': ['轻音乐', '纯音乐', '钢琴', '吉他', '小提琴', '伴奏'],
+      '动漫': ['动漫', '动画', '二次元', '主题曲', 'op', 'ed'],
+      '爵士': ['爵士', 'jazz', '布鲁斯'],
+      '古典': ['古典', '交响', '奏鸣曲', 'classical']
+    };
+    const tags = [];
+    Object.entries(dict).forEach(([tag, kws]) => {
+      if (kws.some(k => text.includes(k))) tags.push(tag);
+    });
+    if (tags.length === 0) tags.push('流行'); // 默认标签
+    return tags.slice(0, 3);
+  }
+
+  /** http 封面升级为 https，避免混合内容被拦截 */
+  function fixCover(url) {
+    if (!url || typeof url !== 'string') return '';
+    if (/^http:\/\/(p\d+\.music\.126\.net|cu\.music\.126\.net)/.test(url)) return url.replace(/^http:/, 'https:');
+    return url;
+  }
+
+  /** 把 LX renderer 搜索结果转成播放器统一结构 */
+  function normalizeLXSongs(s) {
+    if (!s) return null;
+    const id = s.songmid || s.songId || s.hash || s.copyrightId || s.id || '';
+    const artist = s.singer || '';
+    const interval = String(s.interval || '').split(':').map(n => parseInt(n, 10) || 0);
+    let duration = 0;
+    if (interval.length === 2) duration = (interval[0] * 60 + interval[1]) * 1000;
+    const qualities = (s.types || []).map(t => t.type);
+    return {
+      id,
+      title: s.name || '未知歌曲',
+      artists: artist ? artist.split(/[、&/]/).map(x => x.trim()).filter(Boolean) : [],
+      artist,
+      album: s.albumName || '',
+      cover: fixCover(s.img),
+      duration,
+      tags: inferTags(s.name || '', s.albumName || ''),
+      source: s.source || 'wy',
+      songId: id,
+      fileHash: s.hash || (s._types && s._types['128k'] && s._types['128k'].hash) || '',
+      qualities,
+      lx: s,
+      online: true
+    };
+  }
+
+  /** 搜索歌曲：直接复用洛雪 renderer.js 内置搜索模块 */
+  async function search(keyword, limit = 30, type = 1, source = 'all') {
+    if (type === 1 && window.melody && window.melody.lxSearch) {
+      const res = await window.melody.lxSearch(keyword, source, limit);
+      if (res && res.songs) return res.songs.map(normalizeLXSongs).filter(Boolean);
+      return [];
+    }
+    return [];
+  }
+
+  /** 搜索歌单 */
+  async function searchPlaylists(keyword, limit = 20) {
+    try {
+      const res = await call('/search', { keywords: keyword, limit, type: 1000 });
+      if (res.code === 200 && res.result && res.result.playlists) {
+        return res.result.playlists.map(p => ({
+          id: p.id, name: p.name, cover: p.coverImgUrl,
+          description: p.description, count: p.trackCount, playCount: p.playCount
+        }));
+      }
+    } catch (e) { /* 回落 */ }
+    return DemoLibrary.getPlaylists().filter(p => p.name.includes(keyword));
+  }
+
+  /** 推荐歌单（发现页） */
+  async function personalizedPlaylists(limit = 18) {
+    try {
+      const res = await call('/personalized', { limit });
+      if (res.code === 200 && res.result && res.result.length) {
+        return res.result.map(p => ({
+          id: p.id, name: p.name, cover: p.picUrl,
+          description: p.copywriter, playCount: p.playCount
+        }));
+      }
+    } catch (e) { /* 回落 */ }
+    return DemoLibrary.getPlaylists().slice(0, limit);
+  }
+
+  /** 歌单详情（歌曲列表） */
+  async function playlistDetail(id) {
+    if (String(id).startsWith('demo-')) {
+      const pl = DemoLibrary.getPlaylists().find(p => p.id === id);
+      return { name: pl ? pl.name : '演示歌单', cover: pl ? pl.cover : '', description: pl ? pl.description : '', songs: DemoLibrary.getPlaylistSongs(id) };
+    }
+    try {
+      const res = await call('/playlist/detail', { id });
+      if (res.code === 200 && res.playlist) {
+        const pl = res.playlist;
+        return {
+          name: pl.name, cover: pl.coverImgUrl, description: pl.description,
+          songs: (pl.tracks || []).map(normalizeSong)
+        };
+      }
+    } catch (e) { /* 回落 */ }
+    return { name: '歌单', songs: [] };
+  }
+
+  /** 通过 LX 音源（K×H测试）获取播放链接 */
+  /** 歌名/歌手归一化（用于智能匹配） */
+  function normStr(s) {
+    return String(s || '').toLowerCase().replace(/[\s（()）【】\[\]-—_·'.!！?？]/g, '');
+  }
+
+  /** 智能适配缓存：src|title|artist -> 匹配到的洛雪歌曲（含原始 musicInfo） */
+  const songMatchCache = new Map();
+
+  /** 播放链接缓存：同一首歌再次播放/换视图重播时无需重新请求（上限 100，超出淘汰最早） */
+  const urlCache = new Map();
+
+  /** 给任意 Promise 加超时，防止音源卡死导致换歌长时间无响应 */
+  function withTimeout(promise, ms) {
+    return Promise.race([
+      promise,
+      new Promise(resolve => setTimeout(() => resolve(null), ms))
+    ]);
+  }
+
+  /** 生成链接缓存的 key */
+  function urlCacheKey(song, type) {
+    return [song.source || 'wy', song.id, song.title, song.artist, type].join('|');
+  }
+
+  /** 失效某首歌的缓存链接（播放器检测到链接失效时调用） */
+  function invalidateSongUrl(song) {
+    if (!song) return;
+    const type = song.quality || '128k';
+    urlCache.delete(urlCacheKey(song, type));
+  }
+
+  /**
+   * 同平台智能匹配：榜单/最近播放等歌曲只有平台 ID、缺少洛雪 musicInfo（songmid/hash 等），
+   * 直接请求音源会「没资源」。按 歌名+歌手 在同一平台搜索，找到同一首歌的真实 musicInfo。
+   */
+  /** 排除翻唱/现场/Remix 等非原唱版本 */
+  function isCoverVersion(name) {
+    return /翻唱|原唱|cover|live|现场|演唱会|remix|混音|伴奏|instrumental|dj/i.test(String(name || ''));
+  }
+
+  async function findMatchingLXSong(song, src) {
+    const key = src + '|' + song.title + '|' + song.artist;
+    if (songMatchCache.has(key)) return songMatchCache.get(key);
+    let matched = null;
+    try {
+      // 用模块内归一化 search()（结果带 .lx 原始 musicInfo），而不是原始 lxSearch
+      const songs = await search(song.title + ' ' + (song.artist || ''), 12, 1, src);
+      const tN = normStr(song.title);
+      const artists = String(song.artist || '').split(/[,、/&]/).map(normStr).filter(Boolean);
+      const candidates = [];
+      for (const s of songs) {
+        const sN = normStr(s.title);
+        // 歌名须互相包含
+        if (!sN || (!sN.includes(tN) && !tN.includes(sN))) continue;
+        const sArtists = String(s.artist || '').split(/[,、/&]/).map(normStr);
+        const artistHit = !artists.length || sArtists.some(a => artists.some(b => a && (a.includes(b) || b.includes(a))));
+        if (!artistHit) continue;
+        // 原唱版本优先，翻唱/Live 靠后
+        const penalty = isCoverVersion(s.title) || isCoverVersion(s.album) ? 1 : 0;
+        candidates.push({ s, penalty });
+      }
+      candidates.sort((a, b) => a.penalty - b.penalty);
+      if (candidates.length) matched = candidates[0].s;
+    } catch (e) { /* 匹配失败回落 null */ }
+    if (matched && matched.lx) {
+      // 把匹配结果回写到歌曲对象，后续歌词/封面/播放都能用上真实 musicInfo
+      if (!song.lx) song.lx = matched.lx;
+      if (!song.songId) song.songId = matched.songId || matched.id;
+      if (!song.fileHash && matched.fileHash) song.fileHash = matched.fileHash;
+      if (!song.cover && matched.cover) song.cover = matched.cover;
+      if (!song.duration && matched.duration) song.duration = matched.duration;
+    } else {
+      matched = null;
+    }
+    songMatchCache.set(key, matched);
+    return matched;
+  }
+
+  /** 用给定 musicInfo 请求一次播放链接
+   * 返回 { ok:true, url } 或 { ok:false, outer:是否因网易外链校验失败 }（VIP 歌曲常 403/404；带超时保护） */
+  async function requestUrlOnce(src, musicInfo, type) {
+    try {
+      const resp = await withTimeout(window.melody.lxCall('musicUrl', src, { musicInfo, type }), 8000);
+      const url = resp && resp.result;
+      if (url && typeof url === 'string' && url.startsWith('http')) {
+        if (/music\.163\.com\/song\/media\/outer\/url/i.test(url) && window.melody.checkUrl) {
+          const chk = await withTimeout(window.melody.checkUrl(url), 5000);
+          if (!chk || !chk.ok) return { ok: false, outer: true };
+        }
+        return { ok: true, url };
+      }
+    } catch (e) { /* 失败回落 */ }
+    return { ok: false, outer: false };
+  }
+
+  /** 并发竞速：任一 Promise 成功（非空）立即返回其值，全部失败返回 null */
+  function raceSuccess(promises) {
+    return new Promise(resolve => {
+      let pending = promises.length;
+      if (!pending) return resolve(null);
+      let done = false;
+      promises.forEach(p => p.then(v => {
+        if (done) return;
+        if (v) { done = true; resolve(v); }
+        else if (--pending === 0 && !done) { done = true; resolve(null); }
+      }, () => {
+        if (--pending === 0 && !done) { done = true; resolve(null); }
+      }));
+    });
+  }
+
+  async function getSongUrlViaLX(song) {
+    if (!window.melody || !window.melody.lxCall) return null;
+    const src = song.source || 'wy';
+    const type = song.quality || '128k';
+
+    // 直接把洛雪搜索返回的原始 musicInfo 交给音源，保留 songmid/hash/mid 等平台字段
+    const buildInfo = (ms, platform) => {
+      const m = ms || {};
+      const p = platform || src;
+      return {
+        ...(m.lx || {}),
+        id: m.songId || m.id,
+        songId: m.songId || m.id,
+        source: p,
+        name: m.title,
+        songName: m.title,
+        artist: m.artist,
+        album: m.album || ''
+      };
+    };
+
+    // 第一次：用歌曲自带信息直接请求
+    const musicInfo = buildInfo(song);
+    if (song.fileHash) musicInfo.hash = song.fileHash;
+    let r = await requestUrlOnce(src, musicInfo, type);
+    if (r.ok) return r.url;
+
+    // 网易外链校验失败（VIP 403/404）时，重试结果必然相同，直接进入智能匹配；
+    // 其他瞬时抖动错误才做短暂重试
+    if (!r.outer) {
+      await new Promise(res => setTimeout(res, 250));
+      r = await requestUrlOnce(src, musicInfo, type);
+      if (r.ok) return r.url;
+    }
+
+    // 智能适配 + 跨平台兜底全部并行：同平台/其他平台的搜索并发，
+    // 各平台取链接也并发，任一平台拿到可用链接立即采用（不再逐平台串行等待）
+    const targets = [src, 'kw', 'kg', 'tx', 'mg'].filter((v, i, a) => a.indexOf(v) === i);
+    const matchedList = await Promise.all(
+      targets.map(t => findMatchingLXSong(song, t).catch(() => null))
+    );
+    const urlPromises = matchedList.map((m, i) => {
+      if (!m) return Promise.resolve(null);
+      const info = buildInfo(m, targets[i]);
+      if (m.fileHash) info.hash = m.fileHash;
+      return requestUrlOnce(targets[i], info, type).then(x => (x && x.ok) ? x.url : null);
+    });
+    return await raceSuccess(urlPromises);
+  }
+
+  /** 获取歌曲播放 URL：只走洛雪音源，不用别的平台 ID 错误兜底（避免播成翻唱）；带链接缓存 */
+  async function getSongUrl(id, song) {
+    const demo = DemoLibrary.getById(id);
+    if (demo) return demo.url;
+    if (!song) return null;
+    const key = urlCacheKey(song, song.quality || '128k');
+    if (urlCache.has(key)) return urlCache.get(key);
+    const url = await getSongUrlViaLX(song);
+    if (url) {
+      urlCache.set(key, url);
+      if (urlCache.size > 100) urlCache.delete(urlCache.keys().next().value);
+    }
+    return url;
+  }
+
+  /** 批量获取播放 URL */
+  async function getSongUrls(ids) {
+    const res = await call('/song/url/v1', { id: ids.join(','), level: 'standard' });
+    if (res.code === 200 && res.data) {
+      const map = {};
+      res.data.forEach(d => { map[d.id] = d.url; });
+      return map;
+    }
+    return {};
+  }
+
+  /** 歌词：按歌曲所属平台获取（洛雪内置歌词模块），失败再回落网易官方接口 */
+  async function getLyric(id, song) {
+    if (String(id).startsWith('demo-')) return '';
+    if (song && window.melody && window.melody.lxLyric) {
+      try {
+        const res = await window.melody.lxLyric(song);
+        if (res && res.lyric) return res.lyric;
+      } catch (e) { /* 回落 */ }
+    }
+    try {
+      const res = await call('/lyric', { id });
+      if (res.code === 200) return res.lrc && res.lrc.lyric || '';
+    } catch (e) { /* 回落 */ }
+    return '';
+  }
+
+  /** 封面补全：搜索结果无封面时跨平台补齐 */
+  async function getCover(song) {
+    if (!song || !window.melody || !window.melody.lxCover) return song && song.cover || '';
+    try {
+      const res = await window.melody.lxCover(song);
+      return res && res.cover || song.cover || '';
+    } catch (e) { return song.cover || ''; }
+  }
+
+  /** 解析 LRC 歌词为数组 */
+  function parseLyric(text) {
+    if (!text) return [];
+    const lines = [];
+    text.split('\n').forEach(line => {
+      const m = line.match(/\[(\d{2}):(\d{2})\.(\d{2,3})\](.*)/);
+      if (m) {
+        const time = parseInt(m[1]) * 60 + parseInt(m[2]) + parseInt(m[3]) / 1000;
+        lines.push({ time, text: m[4].trim() });
+      }
+    });
+    return lines.sort((a, b) => a.time - b.time);
+  }
+
+  /** 排行榜歌曲作为推荐候选池 */
+  async function topSongs(limit = 50) {
+    // 优先使用真实热歌榜（避免回落到演示假歌）
+    try {
+      const charts = await getCharts();
+      if (charts.hot && charts.hot.length) return charts.hot.slice(0, limit);
+    } catch (e) { /* 回落 */ }
+    try {
+      const res = await call('/top/list', { idx: 0 });
+      if (res.code === 200 && res.playlist && res.playlist.tracks) {
+        return res.playlist.tracks.slice(0, limit).map(normalizeSong);
+      }
+    } catch (e) { /* 回落 */ }
+    return DemoLibrary.getAll().slice(0, limit);
+  }
+
+  /** 网易云热歌榜/新歌榜（真实热门歌曲） */
+  async function getCharts() {
+    if (window.melody && window.melody.lxCharts) {
+      try {
+        const res = await window.melody.lxCharts();
+        return {
+          hot: (res.hot || []).map(normalizeLXSongs).filter(Boolean),
+          new: (res.new || []).map(normalizeLXSongs).filter(Boolean),
+          updateTime: res.updateTime || '',
+          error: res.error || ''
+        };
+      } catch (e) { /* 回落 */ }
+    }
+    // 回落：旧的网易接口
+    try {
+      const res = await call('/top/list', { idx: 26 });
+      if (res.code === 200 && res.playlist && res.playlist.tracks) {
+        const songs = res.playlist.tracks.slice(0, 100).map(normalizeSong);
+        return { hot: songs, new: [], updateTime: '' };
+      }
+    } catch (e) { /* 回落 */ }
+    return { hot: [], new: [], updateTime: '', error: '榜单获取失败' };
+  }
+
+  /** 获取多个歌单作为候选池（丰富多样性） */
+  async function buildCandidatePool(playlistIds, limitPerList = 30) {
+    const pool = [];
+    for (const id of playlistIds) {
+      try {
+        const pl = await playlistDetail(id);
+        pool.push(...pl.songs.slice(0, limitPerList));
+      } catch (e) { /* 忽略失败 */ }
+    }
+    // 去重
+    const seen = new Set();
+    return pool.filter(s => { if (seen.has(s.id)) return false; seen.add(s.id); return true; });
+  }
+
+  /**
+   * 当在线音源不可播放时，找一首风格相近的演示曲目替代
+   * 保证播放器永远有声音，推荐流程不中断
+   */
+  function findDemoSubstitute(song) {
+    if (!song) return DemoLibrary.getAll()[0];
+    const tags = song.tags || [];
+    const all = DemoLibrary.getAll();
+    // 优先匹配标签重合度最高的
+    let best = null, bestScore = -1;
+    all.forEach(d => {
+      const score = d.tags.filter(t => tags.includes(t)).length;
+      if (score > bestScore) { bestScore = score; best = d; }
+    });
+    return best || all[0];
+  }
+
+  return {
+    search, searchPlaylists, personalizedPlaylists, playlistDetail,
+    getSongUrl, getSongUrlViaLX, getSongUrls, getLyric, getCover, fixCover, parseLyric, topSongs, getCharts,
+    buildCandidatePool, normalizeSong, inferTags, findDemoSubstitute,
+    invalidateSongUrl
+  };
+})();

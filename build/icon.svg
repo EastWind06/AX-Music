@@ -1,0 +1,23 @@
+<svg width="256" height="256" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff7a6b"/>
+      <stop offset="1" stop-color="#e8384f"/>
+    </linearGradient>
+    <linearGradient id="note" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffd9d4"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="58" fill="url(#bg)"/>
+  <circle cx="52" cy="56" r="46" fill="#ffffff" opacity=".10"/>
+  <circle cx="212" cy="204" r="60" fill="#000000" opacity=".07"/>
+  <!-- 八分音符 -->
+  <g fill="url(#note)">
+    <ellipse cx="86" cy="172" rx="24" ry="19" transform="rotate(-18 86 172)"/>
+    <rect x="103" y="76" width="13" height="98" rx="6"/>
+    <path d="M116 78 c26 4 40 14 40 34 0 4-3 7-7 6 -3-1-4-4-5-8 -3-12-12-19-28-20 z"/>
+  </g>
+  <!-- AX 字样 -->
+  <text x="150" y="196" font-family="'Segoe UI', Arial, sans-serif" font-size="88" font-weight="800" fill="#ffffff" text-anchor="middle" letter-spacing="-2">AX</text>
+</svg>

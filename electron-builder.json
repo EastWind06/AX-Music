@@ -1,0 +1,41 @@
+{
+  "appId": "com.dongfeng.axmusic",
+  "productName": "AX Music",
+  "copyright": "Copyright © by 东风敬我桂花酒",
+  "directories": {
+    "output": "发行版本",
+    "buildResources": "build"
+  },
+  "files": [
+    "main.js",
+    "preload.js",
+    "lx-sandbox.js",
+    "lx-renderer-search.js",
+    "lx-enrich.js",
+    "lx-suggest.js",
+    "search-api.js",
+    "src/**/*",
+    "package.json",
+    "!**/*.map",
+    "!node_modules/**/{test,tests,__tests__,docs,example,examples}/**",
+    "!node_modules/**/*.md"
+  ],
+  "asar": true,
+  "compression": "normal",
+  "win": {
+    "target": [
+      { "target": "nsis", "arch": ["x64"] },
+      { "target": "zip", "arch": ["x64"] }
+    ],
+    "icon": "build/icon.png"
+  },
+  "artifactName": "AX-Music-${version}-win64.${ext}",
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "AX Music",
+    "artifactName": "AX-Music-${version}-Setup.${ext}"
+  }
+}

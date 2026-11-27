@@ -1,0 +1,15 @@
+# 依赖
+node_modules/
+
+# 打包产物
+发行版本/
+dist/
+*.blockmap
+
+# 运行时数据
+*.log
+.workbuddy/
+
+# 系统文件
+Thumbs.db
+.DS_Store
