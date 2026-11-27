@@ -4,7 +4,7 @@
  * 所有数据通过 IPC 持久化到用户目录
  */
 const Store = (() => {
-  let data = { events: [], favorites: [], playlists: [], settings: {} };
+  let data = { events: [], favorites: [], playlists: [], settings: {}, lastSession: null };
   const MAX_EVENTS = 3000;
 
   async function init() {
@@ -81,6 +81,22 @@ const Store = (() => {
   function getSettings() { return data.settings; }
   function setSetting(k, v) { data.settings[k] = v; save(); }
 
+  /* ---------- 上次播放会话（重启后恢复底部栏 / 播放列表 / 进度） ---------- */
+  function saveSession(s) {
+    data.lastSession = s;
+    save();
+  }
+
+  function saveSessionSync(s) {
+    data.lastSession = s;
+    // 退出前的同步保存，避免异步 IPC 来不及落盘
+    if (window.melody && window.melody.saveDataSync) {
+      try { window.melody.saveDataSync(data); } catch (e) {}
+    }
+  }
+
+  function getSession() { return data.lastSession || null; }
+
   function getStats() {
     const events = data.events;
     const plays = events.filter(e => e.type === 'play').length;
@@ -100,6 +116,7 @@ const Store = (() => {
   return {
     init, save, recordEvent, isFavorite, toggleFavorite, getFavorites,
     savePlaylist, getEvents, getSettings, setSetting, getStats,
+    saveSession, saveSessionSync, getSession,
     get data() { return data; }
   };
 })();
