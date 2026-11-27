@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld('melody', {
   lxSourceRestore: () => ipcRenderer.invoke('lx:source:restore'),
   quitApp: () => ipcRenderer.invoke('app:quit'),
   checkUrl: (url) => ipcRenderer.invoke('net:checkUrl', url),
+  /** 主进程通知：音源加载/切换完成后刷新界面状态 */
+  onSourceReady: (cb) => ipcRenderer.on('lx:source-ready', () => cb()),
 
   // 内置多平台搜索
   searchMulti: (keyword, source, limit) => ipcRenderer.invoke('search:multi', { keyword, source, limit }),
