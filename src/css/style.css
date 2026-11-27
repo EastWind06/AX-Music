@@ -636,6 +636,16 @@ body.immersive .disc-banner .disc-text p { color: rgba(255,255,255,.65); }
   box-shadow: 0 4px 14px rgba(0,0,0,.08);
 }
 .tc-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tc-cover { position: relative; }
+.tc-count {
+  position: absolute; left: 6px; bottom: 6px;
+  background: rgba(0,0,0,.55); color: #fff;
+  font-size: 11px; line-height: 1; padding: 4px 8px; border-radius: 10px;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.heading-sub { font-size: 12px; color: var(--text-sub); margin-left: 10px; }
+.section-heading .icon-btn { color: var(--text-sub); }
+.section-heading .icon-btn:hover { color: var(--primary); transform: rotate(180deg); }
 .tc-name { margin-top: 8px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tc-sub { font-size: 11px; color: var(--text-sub); margin-top: 2px; }
 body.immersive .tc-cover { background: linear-gradient(135deg, rgba(255,255,255,.16), rgba(255,255,255,.05)); color: #e8ddd7; }
