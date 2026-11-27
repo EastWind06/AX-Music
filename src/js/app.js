@@ -865,7 +865,7 @@ const App = (() => {
       <div class="profile-card">
         <h3>ℹ️ 关于软件</h3>
         <div class="about-row"><span class="about-label">软件名称</span><b>AX Music</b></div>
-        <div class="about-row"><span class="about-label">版本</span><b>v2.0.2</b></div>
+        <div class="about-row"><span class="about-label">版本</span><b>v2.0.3</b></div>
         <div class="about-row"><span class="about-label">软件作用</span><b>本地音乐播放器：多平台搜索播放、歌词与封面、个性化推荐、沉浸式漫游</b></div>
         <div class="about-row"><span class="about-label">作者</span><b>by 东风敬我桂花酒</b></div>
         <div class="about-row"><span class="about-label">开源许可</span><b>Apache License 2.0</b></div>
@@ -939,6 +939,9 @@ const App = (() => {
   ];
   let currentSearchKeyword = '';
   let currentSearchSource = 'kg';
+  /** 搜索成功结果缓存：网络抖动时兜底，避免「有时候没结果、等会又有了」 */
+  const searchResultCache = new Map();
+  let lastSearchToken = 0;
 
   function qualityLabel(q) {
     if (q === 'flac24bit') return '24bit';
@@ -977,6 +980,8 @@ const App = (() => {
 
   async function doSearch(keyword, source) {
     if (!keyword || !keyword.trim()) return;
+    const searchToken = ++lastSearchToken;
+    const cacheKey = (source || currentSearchSource) + '|' + keyword.trim().toLowerCase();
     currentSearchKeyword = keyword.trim();
     if (source) currentSearchSource = source;
     currentView = 'search';
@@ -1004,7 +1009,24 @@ const App = (() => {
     resultBox.innerHTML = `<div class="loading-small">正在${sourceLabel(currentSearchSource)}搜索「${esc(keyword)}」...</div>`;
 
     try {
-      const songs = await MusicAPI.search(keyword, 40, 1, currentSearchSource);
+      // 最多尝试 3 次（网络/风控抖动常是瞬时的），间隔递增；已过期的结果直接丢弃
+      let songs = [];
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt > 0) {
+          if (searchToken !== lastSearchToken) return;
+          resultBox.innerHTML = `<div class="loading-small">正在重试搜索「${esc(keyword)}」...</div>`;
+          await new Promise(r => setTimeout(r, 400 * attempt));
+        }
+        try {
+          songs = await MusicAPI.search(keyword, 40, 1, currentSearchSource);
+        } catch (e) { songs = []; }
+        if (songs.length) break;
+        // 请求失败时用上一次成功结果兜底
+        const cached = searchResultCache.get(cacheKey);
+        if (cached && cached.length) { songs = cached; break; }
+      }
+      if (searchToken !== lastSearchToken) return;
+      if (songs.length) searchResultCache.set(cacheKey, songs);
       lastSearchResults = songs;
       if (!songs.length) {
         resultBox.innerHTML = '<div class="empty-state"><h3>暂无搜索结果</h3><p>换个关键词或切换音源试试</p></div>';
@@ -1526,6 +1548,10 @@ const App = (() => {
 
     // 侧边栏底部音源状态 + 快切菜单
     await refreshSourceFooter();
+    // 音源加载完成时（可能晚于界面初始化）主动刷新状态，避免一直显示「未加载音源」
+    if (window.melody.onSourceReady) {
+      window.melody.onSourceReady(() => { refreshSourceFooter(); });
+    }
 
     await renderDiscover();
   }
