@@ -626,8 +626,9 @@ body.immersive .disc-banner .disc-text h2 { color: rgba(255,255,255,.92); }
 body.immersive .disc-banner .disc-text p { color: rgba(255,255,255,.65); }
 
 /* 宝藏歌单库 */
-.treasure-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; padding: 4px 6px 10px; }
-.treasure-card { cursor: pointer; transition: transform .15s; }
+/* minmax(0,1fr)：列宽不被长标题撑开，保证五列等宽、封面统一大小且不溢出屏幕 */
+.treasure-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; padding: 4px 6px 10px; }
+.treasure-card { cursor: pointer; transition: transform .15s; min-width: 0; }
 .treasure-card:hover { transform: translateY(-3px); }
 .tc-cover {
   width: 100%; aspect-ratio: 1; border-radius: 10px; overflow: hidden;
@@ -685,7 +686,7 @@ body.immersive .cr-artist { color: #b8aca5; }
 .cover-wrap:hover { transform: scale(1.05); }
 
 @media (max-width: 1080px) {
-  .treasure-grid { grid-template-columns: repeat(3, 1fr); }
+  .treasure-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .chart-columns { gap: 14px; }
 }
 
