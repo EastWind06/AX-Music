@@ -14,6 +14,8 @@ const Player = (() => {
   let skipTriggeredByUser = false;
   let loadFailCount = 0;   // 连续加载失败次数（防止死循环）
   let loadToken = 0;       // 区分每次加载，避免上一首的错误事件误触发
+  let lastPosition = 0;    // 最近播放进度（用于退出后恢复）
+  let pendingSeek = 0;     // 启动恢复时待跳转的进度
 
   audio.volume = 0.7;
 
@@ -45,6 +47,7 @@ const Player = (() => {
     const token = ++loadToken;
     countedComplete = false;
     skipTriggeredByUser = false;
+    lastPosition = 0;
     // 立即停掉上一首，避免取新链接期间继续播旧歌；通知 UI 进入加载状态
     audio.pause();
     onUpdate({ playing: false, loading: true });
@@ -77,6 +80,14 @@ const Player = (() => {
     onUpdate({ loading: false });
     audio.src = url;
     audio.load();
+    // 启动恢复：跳回上次听到的位置
+    if (pendingSeek > 0) {
+      const ps = pendingSeek;
+      pendingSeek = 0;
+      audio.addEventListener('loadedmetadata', () => {
+        try { if (isFinite(audio.duration) && ps < audio.duration - 2) audio.currentTime = ps; } catch (e) {}
+      }, { once: true });
+    }
     if (autoPlay) {
       try { await audio.play(); } catch (e) { /* 自动播放被阻止 */ }
     }
@@ -147,6 +158,29 @@ const Player = (() => {
   function getCurrentIndex() { return current; }
   function getAudio() { return audio; }
 
+  /** 启动恢复：不取链接不自动播放，只把队列/当前歌/模式/进度摆好，UI 立即显示上次听的歌曲 */
+  function restore(songs, index, position, m) {
+    if (!Array.isArray(songs) || !songs.length) return;
+    queue = songs.filter(Boolean).map(s => ({ song: s, url: null }));
+    if (!queue.length) return;
+    current = Math.max(0, Math.min(index || 0, queue.length - 1));
+    if (m) mode = m;
+    pendingSeek = position || 0;
+    lastPosition = 0;
+    onUpdate({});
+    onSongChange(queue[current].song, current);
+  }
+
+  /** 当前状态快照（用于持久化会话） */
+  function getState() {
+    return {
+      songs: queue.map(q => q.song),
+      index: current,
+      mode,
+      position: lastPosition || 0
+    };
+  }
+
   /** 与洛雪一致：音源无效只提示，不强行切歌、不替换成演示曲 */
   function showNoSource() {
     loadToken++;
@@ -173,6 +207,7 @@ const Player = (() => {
   // 音频事件（error 在 loadCurrent 中按 src 绑定，避免旧错误误触发）
 
   audio.addEventListener('timeupdate', () => {
+    lastPosition = audio.currentTime || 0;
     const pct = audio.duration ? (audio.currentTime / audio.duration) * 100 : 0;
     onUpdate({
       currentTime: fmtTime(audio.currentTime),
@@ -200,6 +235,6 @@ const Player = (() => {
   return {
     setQueue, addToQueue, play, pause, toggle, next, prev, playAt,
     seek, setVolume, setMode, getMode, getQueue, getCurrentIndex,
-    currentSong, getAudio, setCallbacks, fmtTime
+    currentSong, getAudio, setCallbacks, fmtTime, restore, getState
   };
 })();
