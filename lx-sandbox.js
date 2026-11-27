@@ -35,10 +35,15 @@ const EVENT_NAMES = {
  */
 const zlib = require('zlib');
 
-// 读取代理配置（与洛雪一致：优先环境变量，其次 Windows 系统代理）
+// 读取代理配置（与洛雪一致：优先环境变量，其次 Windows 系统代理）。
+// 缓存 30 秒：代理软件随时可能被开/关，永久缓存会导致「软件启动后代理关了，
+// 所有请求一直打到已关闭的代理端口」——这是「重启软件才恢复」的根因。
 let _cachedProxy;
+let _proxyReadAt = 0;
+const PROXY_TTL = 30 * 1000;
 function getProxy() {
-  if (_cachedProxy !== undefined) return _cachedProxy;
+  if (_cachedProxy !== undefined && Date.now() - _proxyReadAt < PROXY_TTL) return _cachedProxy;
+  _proxyReadAt = Date.now();
   const raw = process.env.HTTPS_PROXY || process.env.https_proxy ||
               process.env.HTTP_PROXY || process.env.http_proxy || process.env.ALL_PROXY;
   if (raw) {
@@ -103,18 +108,38 @@ function lxRequest(url, opts = {}, callback) {
     });
   }
 
+  // ---- 直连 ----
+  function tryDirect() {
+    const reqOpts = {
+      hostname: target.hostname,
+      port: target.port || undefined,
+      path: target.pathname + target.search,
+      method,
+      headers
+    };
+    const req = lib.request(reqOpts, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => finish(null, res, chunks));
+    });
+    req.on('error', err => callback(err));
+    req.setTimeout(timeout, () => req.destroy(new Error('Request timeout')));
+    if (body) req.write(body);
+    req.end();
+  }
+
   // ---- 走代理 ----
-  if (proxy) {
-    const proxyLib = proxy.protocol === 'https:' ? https : http;
-    const auth = (proxy.username || proxy.password)
-      ? 'Basic ' + Buffer.from(decodeURIComponent(proxy.username) + ':' + decodeURIComponent(proxy.password)).toString('base64')
+  function tryProxy(p) {
+    const proxyLib = p.protocol === 'https:' ? https : http;
+    const auth = (p.username || p.password)
+      ? 'Basic ' + Buffer.from(decodeURIComponent(p.username) + ':' + decodeURIComponent(p.password)).toString('base64')
       : null;
 
     if (isHttps) {
       // HTTPS over HTTP proxy：先 CONNECT 建隧道，再在隧道内做 TLS 请求
       const connectReq = proxyLib.request({
-        hostname: proxy.hostname,
-        port: proxy.port || 80,
+        hostname: p.hostname,
+        port: p.port || 80,
         method: 'CONNECT',
         path: target.hostname + ':' + (target.port || 443),
         headers: auth ? { 'Proxy-Authorization': auth } : {}
@@ -122,7 +147,7 @@ function lxRequest(url, opts = {}, callback) {
       connectReq.on('connect', (res, socket) => {
         if (res.statusCode !== 200) {
           socket.destroy();
-          return callback(new Error('Proxy CONNECT failed: ' + res.statusCode));
+          return onProxyError(new Error('Proxy CONNECT failed: ' + res.statusCode));
         }
         const tls = require('tls');
         const tlsSocket = tls.connect({ socket, servername: target.hostname }, () => {
@@ -146,15 +171,14 @@ function lxRequest(url, opts = {}, callback) {
         tlsSocket.on('error', err => callback(err));
         tlsSocket.setTimeout(timeout, () => tlsSocket.destroy(new Error('Request timeout')));
       });
-      connectReq.on('error', err => callback(err));
+      connectReq.on('error', err => onProxyError(err));
       connectReq.setTimeout(timeout, () => connectReq.destroy(new Error('Proxy timeout')));
       connectReq.end();
-      return;
     } else {
       // HTTP over proxy：请求代理，path 用完整 URL
       const req = proxyLib.request({
-        hostname: proxy.hostname,
-        port: proxy.port || 80,
+        hostname: p.hostname,
+        port: p.port || 80,
         path: url,
         method,
         headers: auth ? { ...headers, 'Proxy-Authorization': auth } : headers
@@ -163,31 +187,27 @@ function lxRequest(url, opts = {}, callback) {
         response.on('data', c => chunks.push(c));
         response.on('end', () => finish(null, response, chunks));
       });
-      req.on('error', err => callback(err));
+      req.on('error', err => onProxyError(err));
       req.setTimeout(timeout, () => req.destroy(new Error('Request timeout')));
       if (body) req.write(body);
       req.end();
-      return;
     }
   }
 
-  // ---- 直连 ----
-  const reqOpts = {
-    hostname: target.hostname,
-    port: target.port || undefined,
-    path: target.pathname + target.search,
-    method,
-    headers
-  };
-  const req = lib.request(reqOpts, res => {
-    const chunks = [];
-    res.on('data', c => chunks.push(c));
-    res.on('end', () => finish(null, res, chunks));
-  });
-  req.on('error', err => callback(err));
-  req.setTimeout(timeout, () => req.destroy(new Error('Request timeout')));
-  if (body) req.write(body);
-  req.end();
+  // 代理请求失败且属于代理本身的问题（软件已关闭/节点切换/端口不通）：
+  // 本次请求立即降级为直连，并强制下一轮重新读取代理配置
+  function onProxyError(err) {
+    const isProxyErr = /Proxy (CONNECT failed|timeout)|ECONNREFUSED|ECONNRESET|502|503/i.test(err && err.message || '');
+    if (isProxyErr) {
+      _proxyReadAt = 0; // 代理状态可能已变化，尽快重新读取
+      tryDirect();
+    } else {
+      callback(err);
+    }
+  }
+
+  if (proxy) tryProxy(proxy);
+  else tryDirect();
 }
 
 /**
