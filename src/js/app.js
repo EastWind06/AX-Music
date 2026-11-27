@@ -179,7 +179,7 @@ const App = (() => {
           <div class="disc-cover" id="discNewCover"></div>
         </div>
       </div>
-      <div class="section-heading"><h2>宝藏歌单库</h2></div>
+      <div class="section-heading"><h2>宝藏歌单库</h2><span class="heading-sub">网友真实合集 · 持续更新</span><button class="icon-btn" id="treasureMore" title="换一批"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 8 8h-2a6 6 0 1 1-1.76-4.24L13 11h7V4l-2.35 2.35z"/></svg></button></div>
       <div class="treasure-grid" id="treasureGrid"><div class="loading-small">加载中...</div></div>
       <div class="chart-columns">
         <div class="chart-col">
@@ -282,49 +282,52 @@ const App = (() => {
         });
       });
 
-      // 宝藏歌单库：热歌/新歌用榜单，其余按关键词搜真实歌曲
-      const themes = [
-        { name: '热歌精选', kw: '', songs: hot.slice(0, 30) },
-        { name: '新歌速递', kw: '', songs: nw.slice(0, 30) },
-        { name: '经典老歌', kw: '经典老歌', songs: null },
-        { name: '华语流行', kw: '华语流行', songs: null }
-      ];
-      const grid = $('#treasureGrid');
-      if (grid) {
-        grid.innerHTML = themes.map((t, i) => `
-          <div class="treasure-card" data-tidx="${i}">
-            <div class="tc-cover">${t.songs && t.songs[0] && t.songs[0].cover ? `<img src="${esc(t.songs[0].cover)}" loading="lazy">` : '<span>♪</span>'}</div>
-            <div class="tc-name" title="${esc(t.name)}">${esc(t.name)}</div>
-            <div class="tc-sub">${t.songs ? t.songs.length + ' 首' : '搜索加载'}</div>
+      // 宝藏歌单库：网易云歌单广场的真实网友合集（带播放量，实时更新，支持换一批）
+      let treasureOffset = 0;
+      async function renderTreasure() {
+        const grid = $('#treasureGrid');
+        if (!grid) return;
+        grid.innerHTML = '<div class="loading-small">加载中...</div>';
+        const pls = await MusicAPI.treasurePlaylists(10, treasureOffset);
+        if (!pls.length) {
+          grid.innerHTML = '<div class="empty-state">歌单加载失败，请点右上角刷新重试</div>';
+          return;
+        }
+        grid.innerHTML = pls.map((p, i) => `
+          <div class="treasure-card" data-pidx="${i}" title="${esc(p.name)}${p.creator ? '\n创建者: ' + p.creator : ''}">
+            <div class="tc-cover">${p.cover ? `<img src="${esc(p.cover)}" loading="lazy">` : '<span>♪</span>'}
+              <span class="tc-count"><svg viewBox="0 0 24 24" width="10" height="10"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>${MusicAPI.fmtPlayCount(p.playCount)}</span>
+            </div>
+            <div class="tc-name" title="${esc(p.name)}">${esc(p.name)}</div>
+            <div class="tc-sub">${p.trackCount ? p.trackCount + ' 首' : ''}${p.creator ? (p.trackCount ? ' · ' : '') + 'by ' + esc(p.creator) : ''}</div>
           </div>`).join('');
-        // 搜索主题歌单：异步加载歌曲与封面（网易单平台，快速返回知名歌曲）
-        themes.forEach(async (t, i) => {
-          if (t.songs && t.songs.length) return;
-          try {
-            const songs = (await MusicAPI.search(t.kw, 20, 1, 'wy')).slice(0, 20);
-            if (!songs.length) return;
-            t.songs = songs;
-            const card = grid.querySelector(`.treasure-card[data-tidx="${i}"]`);
-            if (card && songs[0].cover) {
-              card.querySelector('.tc-cover').innerHTML = `<img src="${esc(songs[0].cover)}" loading="lazy">`;
-            }
-            const sub = card && card.querySelector('.tc-sub');
-            if (sub) sub.textContent = songs.length + ' 首';
-          } catch (e) { /* 忽略 */ }
-        });
         $$('.treasure-card').forEach(card => {
           card.addEventListener('click', async () => {
-            const t = themes[parseInt(card.dataset.tidx)];
-            let songs = t.songs;
-            if (!songs) {
-              showToast(`正在加载「${t.name}」`);
-              try { songs = await MusicAPI.search(t.kw, 20, 1, 'wy'); } catch (e) { songs = []; }
-            }
-            if (!songs || !songs.length) { showToast('没有找到歌曲'); return; }
-            openPlaylistView({ name: t.name, cover: songs[0] && songs[0].cover, sub: '为你量身打造的专属歌单', songs, fromView: 'discover' });
+            const p = pls[parseInt(card.dataset.pidx)];
+            showToast('正在打开歌单「' + p.name + '」...');
+            try {
+              const detail = await MusicAPI.playlistDetail(p.id);
+              if (!detail.songs || !detail.songs.length) { showToast('歌单暂时加载不出来，请稍后再试'); return; }
+              openPlaylistView({
+                name: p.name,
+                cover: p.cover || detail.cover,
+                sub: (p.creator ? 'by ' + p.creator + ' · ' : '') + (p.trackCount || detail.songs.length) + ' 首 · 网友合集',
+                description: detail.description,
+                songs: detail.songs.slice(0, 60),
+                fromView: 'discover'
+              });
+            } catch (e) { showToast('歌单加载失败：' + (e.message || '网络异常')); }
           });
         });
       }
+      renderTreasure();
+      const tmore = $('#treasureMore');
+      if (tmore) tmore.addEventListener('click', async () => {
+        treasureOffset += 10;
+        const pls = await MusicAPI.treasurePlaylists(10, treasureOffset).catch(() => []);
+        if (!pls.length) { treasureOffset = 0; showToast('已翻到最后一页，从头开始'); }
+        renderTreasure();
+      });
 
       // 热歌榜 / 新歌榜（前 10）
       const hotEl = $('#chartHot');
@@ -865,7 +868,7 @@ const App = (() => {
       <div class="profile-card">
         <h3>ℹ️ 关于软件</h3>
         <div class="about-row"><span class="about-label">软件名称</span><b>AX Music</b></div>
-        <div class="about-row"><span class="about-label">版本</span><b>v2.0.4</b></div>
+        <div class="about-row"><span class="about-label">版本</span><b>v2.0.5</b></div>
         <div class="about-row"><span class="about-label">软件作用</span><b>本地音乐播放器：多平台搜索播放、歌词与封面、个性化推荐、沉浸式漫游</b></div>
         <div class="about-row"><span class="about-label">作者</span><b>by 东风敬我桂花酒</b></div>
         <div class="about-row"><span class="about-label">开源许可</span><b>Apache License 2.0</b></div>
