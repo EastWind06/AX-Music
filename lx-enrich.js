@@ -230,22 +230,35 @@ async function getCover(song) {
   if (!name) return '';
   const artist = song.singer || song.artist || '';
   const key = 'cover:' + name + ':' + artist;
-  if (coverCache.has(key)) return coverCache.get(key);
+  const cached = coverCache.get(key);
+  if (cached) return cached; // 只缓存成功结果；失败不缓存，下次还能重试
 
-  let url = '';
-  // 依次尝试 QQ、网易（这两个搜索结果带封面）
-  for (const src of ['tx', 'wy']) {
-    try {
-      const r = await LXR.search(name + (artist ? ' ' + artist : ''), src, 6);
-      const list = r.songs || [];
-      if (!list.length) continue;
-      // 优先歌名完全一致的
-      const hit = list.find(s => String(s.name || '').trim().toLowerCase() === name.trim().toLowerCase()) || list[0];
-      url = normalizeCover(hit && hit.img);
-      if (url) break;
-    } catch (_) {}
+  // 五个平台并行搜索（QQ/网易带封面概率最高），任一平台拿到封面立即采用，
+  // 大幅缩短「搜索结果出来但封面还是音符图标」的空窗期；瞬时失败并行重试一轮
+  const kw = name + (artist ? ' ' + artist : '');
+  const lower = name.trim().toLowerCase();
+  const pickCover = (r) => {
+    const list = (r && r.songs) || [];
+    if (!list.length) return '';
+    const hit = list.find(s => String(s.name || '').trim().toLowerCase() === lower
+      && (!artist || String(s.singer || '').includes(artist)))
+      || list.find(s => String(s.name || '').trim().toLowerCase() === lower)
+      || list[0];
+    return normalizeCover(hit && hit.img);
+  };
+  const probe = () => Promise.all(
+    ['tx', 'wy', 'kw', 'kg', 'mg'].map(src =>
+      LXR.search(kw, src, 6).then(pickCover).catch(() => ''))
+  );
+  let urls = await probe();
+  let url = urls.find(Boolean) || '';
+  if (!url) {
+    // 首轮全失败（网络抖动/风控）：短暂等待后再并行重试一轮
+    await new Promise(r => setTimeout(r, 300));
+    urls = await probe();
+    url = urls.find(Boolean) || '';
   }
-  coverCache.set(key, url);
+  if (url) coverCache.set(key, url);
   return url;
 }
 
