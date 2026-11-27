@@ -865,7 +865,7 @@ const App = (() => {
       <div class="profile-card">
         <h3>ℹ️ 关于软件</h3>
         <div class="about-row"><span class="about-label">软件名称</span><b>AX Music</b></div>
-        <div class="about-row"><span class="about-label">版本</span><b>v2.0.3</b></div>
+        <div class="about-row"><span class="about-label">版本</span><b>v2.0.4</b></div>
         <div class="about-row"><span class="about-label">软件作用</span><b>本地音乐播放器：多平台搜索播放、歌词与封面、个性化推荐、沉浸式漫游</b></div>
         <div class="about-row"><span class="about-label">作者</span><b>by 东风敬我桂花酒</b></div>
         <div class="about-row"><span class="about-label">开源许可</span><b>Apache License 2.0</b></div>
@@ -1029,7 +1029,10 @@ const App = (() => {
       if (songs.length) searchResultCache.set(cacheKey, songs);
       lastSearchResults = songs;
       if (!songs.length) {
-        resultBox.innerHTML = '<div class="empty-state"><h3>暂无搜索结果</h3><p>换个关键词或切换音源试试</p></div>';
+        resultBox.innerHTML = `<div class="empty-state"><h3>暂无搜索结果</h3><p>可能是网络波动或平台限流</p>
+          <button class="mini-btn" id="searchRetryBtn" style="margin-top:10px">重试搜索</button></div>`;
+        const rb = $('#searchRetryBtn');
+        if (rb) rb.addEventListener('click', () => doSearch(currentSearchKeyword, currentSearchSource));
         return;
       }
       resultBox.innerHTML = `
@@ -1049,7 +1052,10 @@ const App = (() => {
         }).catch(() => {});
       });
     } catch (e) {
-      resultBox.innerHTML = '<div class="empty-state"><h3>暂无搜索结果</h3><p>' + esc(e.message) + '</p></div>';
+      resultBox.innerHTML = `<div class="empty-state"><h3>搜索失败</h3><p>${esc(e.message || '网络异常')}</p>
+        <button class="mini-btn" id="searchRetryBtn" style="margin-top:10px">重试搜索</button></div>`;
+      const rb = $('#searchRetryBtn');
+      if (rb) rb.addEventListener('click', () => doSearch(currentSearchKeyword, currentSearchSource));
     }
   }
 
