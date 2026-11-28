@@ -4,6 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AX Music</title>
+  <script>
+    // 启动即应用主题，避免加载时先闪一下默认配色
+    try { document.documentElement.dataset.theme = localStorage.getItem('ax-theme') || 'coral'; } catch (e) {}
+  </script>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -39,46 +43,53 @@
   </div>
 
   <div id="app">
-    <!-- 侧边栏 -->
+    <!-- 侧边栏（纯图标） -->
     <aside id="sidebar">
       <nav class="nav-section">
         <div class="nav-group">
-          <div class="nav-item active" data-view="discover">
-            <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm-5.7-3.3 5.5-1.6 1.6-5.5-5.5 1.6z"/></svg>
+          <div class="nav-item active" data-view="discover" title="发现">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm-5.7-3.3 5.5-1.6 1.6-5.5-5.5 1.6z"/></svg>
             <span>发现</span>
           </div>
-          <div class="nav-item" data-view="recommend">
-            <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 5h-2v6h2V7zm0 8h-2v2h2v-2z"/></svg>
+          <div class="nav-item" data-view="recommend" title="推荐">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 5h-2v6h2V7zm0 8h-2v2h2v-2z"/></svg>
             <span>推荐</span>
           </div>
-          <div class="nav-item" data-view="favorite">
-            <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+          <div class="nav-item" data-view="favorite" title="我喜欢的">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
             <span>我喜欢的</span>
           </div>
-          <div class="nav-item" data-view="playlists">
-            <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M4 6h12v2H4V6zm0 4h12v2H4v-2zm0 4h8v2H4v-2zm14-6h2v10.18c0 1.41-1.14 2.55-2.55 2.55-.85 0-1.6-.42-2.06-1.06l1.47-1.47c.19.28.5.46.85.46.28 0 .53-.09.73-.25V8zm-2.5 8.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>
+          <div class="nav-item" data-view="playlists" title="我的歌单">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M4 6h12v2H4V6zm0 4h12v2H4v-2zm0 4h8v2H4v-2zm14-6h2v10.18c0 1.41-1.14 2.55-2.55 2.55-.85 0-1.6-.42-2.06-1.06l1.47-1.47c.19.28.5.46.85.46.28 0 .53-.09.73-.25V8zm-2.5 8.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>
             <span>我的歌单</span>
           </div>
-          <div class="nav-item" data-view="recent">
-            <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L8.9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>
+          <div class="nav-item" data-view="recent" title="最近播放">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L8.9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>
             <span>最近播放</span>
           </div>
-          <div class="nav-item" data-view="settings">
-            <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+          <div class="nav-divider"></div>
+          <div class="nav-item" data-view="recognize" title="听歌识曲">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
+            <span>听歌识曲</span>
+          </div>
+          <div class="nav-item" data-view="settings" title="设置">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
             <span>设置</span>
           </div>
         </div>
       </nav>
 
       <div class="sidebar-footer">
-        <div id="apiStatusDot" class="status-dot" title="音源状态"></div>
-        <button id="sourceQuick" class="source-quick" title="点击切换音源">
+        <button id="sourceQuick" class="source-quick" title="音源">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>
           <span id="sourceQuickName">音源加载中...</span>
-          <svg viewBox="0 0 24 24" width="12" height="12"><path fill="currentColor" d="M7 10l5 5 5-5z"/></svg>
+          <span id="apiStatusDot" class="status-dot" title="音源状态"></span>
         </button>
-        <div id="sourceQuickMenu" class="source-quick-menu"></div>
       </div>
     </aside>
+
+    <!-- 音源快切菜单（脱离侧栏，避免窄栏裁切） -->
+    <div id="sourceQuickMenu" class="source-quick-menu"></div>
 
     <!-- 主内容区 -->
     <main id="main">
@@ -120,6 +131,7 @@
 
     <div class="player-right">
       <button class="icon-btn" id="recommendBtn" title="智能推荐播放"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6L12 2z"/></svg></button>
+      <button class="icon-btn" id="wordLyricBtn" title="歌词字幕"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1z"/></svg></button>
       <button class="icon-btn" id="volumeBtn" title="音量"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg></button>
       <input type="range" id="volume" min="0" max="100" value="70" class="volume-slider">
       <button class="icon-btn" id="playlistBtn" title="播放列表"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 13h12v2H3zm0-4h12v2H3zm0 8h8v2H3zm16-6.5v6l5-3-5-3z"/></svg></button>
@@ -167,6 +179,27 @@
       </div>
       <button class="close-cancel" id="addPlCancel">取消</button>
     </div>
+  </div>
+
+  <!-- 歌词字幕层（酷狗风格：大字逐句 + 逐字扫光） -->
+  <div id="wordLyric" class="word-lyric">
+    <div class="wl-bg" id="wlBg"></div>
+    <div class="wl-top">
+      <div class="wl-song">
+        <img id="wlCover" class="wl-cover" alt="">
+        <div class="wl-meta">
+          <div class="wl-title" id="wlTitle">未播放</div>
+          <div class="wl-artist" id="wlArtist">-</div>
+        </div>
+      </div>
+      <button class="wl-close" id="wlClose" title="退出字幕（Esc）">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    </div>
+    <div class="wl-stage" id="wlStage">
+      <div class="wl-track" id="wlTrack"><div class="wl-empty">暂无歌词</div></div>
+    </div>
+    <div class="wl-hint">滚轮手动翻阅 · Esc 退出 · 双击歌词跳转</div>
   </div>
 
   <!-- 提示 -->

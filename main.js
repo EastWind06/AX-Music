@@ -486,6 +486,68 @@ function registerIPC() {
     return SA.SOURCE_NAMES;
   });
 
+  /* 听歌识曲：录音上传识别（主进程发起，自动走系统代理，无跨域问题） */
+  ipcMain.handle('audio:recognize', async (event, { base64, mime, token }) => {
+    const tk = String(token || process.env.AX_AUDD_TOKEN || '').trim();
+    if (!tk) return { ok: false, code: 'no-token', error: '未配置识别服务 Token' };
+    if (!base64) return { ok: false, code: 'no-audio', error: '没有录音数据' };
+    let buf;
+    try { buf = Buffer.from(String(base64).replace(/^data:[^,]+,/, ''), 'base64'); }
+    catch (e) { return { ok: false, code: 'bad-audio', error: '录音数据异常' }; }
+    if (buf.length < 2000) return { ok: false, code: 'too-short', error: '录音太短，请重新录制' };
+
+    const boundary = '----AXMusicBoundary' + Date.now().toString(16);
+    const head = (name, val) => Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${val}\r\n`);
+    const parts = [
+      head('api_token', tk),
+      head('return', 'apple_music,spotify'),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="audio"; filename="ax-sample.webm"\r\nContent-Type: ${mime || 'audio/webm'}\r\n\r\n`),
+      buf,
+      Buffer.from(`\r\n--${boundary}--\r\n`)
+    ];
+    const bodyBuf = Buffer.concat(parts);
+
+    return await new Promise(resolve => {
+      let done = false;
+      const finish = v => { if (!done) { done = true; resolve(v); } };
+      try {
+        const { net } = require('electron');
+        const req = net.request({ method: 'POST', url: 'https://api.audd.io/', redirect: 'follow' });
+        req.setHeader('Content-Type', `multipart/form-data; boundary=${boundary}`);
+        // Content-Length 交给 Chromium 自动计算，手动设置会触发 ERR_INVALID_ARGUMENT
+        const timer = setTimeout(() => { try { req.abort(); } catch (e) {} finish({ ok: false, code: 'timeout', error: '识别超时，请检查网络或代理' }); }, 30000);
+        req.on('response', res => {
+          let data = '';
+          res.on('data', chunk => { data += chunk.toString('utf8'); });
+          res.on('end', () => {
+            clearTimeout(timer);
+            let j = null;
+            try { j = JSON.parse(data); } catch (e) {}
+            if (!j) return finish({ ok: false, code: 'bad-response', error: '识别服务返回异常' });
+            if (j.status === 'success' && j.result) {
+              const r = j.result;
+              return finish({
+                ok: true,
+                result: {
+                  title: r.title || '', artist: r.artist || '', album: r.album || '',
+                  cover: (r.apple_music && r.apple_music.artwork && r.apple_music.artwork.url) || '',
+                  timecode: r.timecode || '', songLink: r.song_link || ''
+                }
+              });
+            }
+            if (j.status === 'success') return finish({ ok: false, code: 'no-match', error: '没有听出来是哪首歌' });
+            finish({ ok: false, code: 'service', error: (j.error && (j.error.error_message || j.error.message)) || '识别失败' });
+          });
+        });
+        req.on('error', e => { clearTimeout(timer); finish({ ok: false, code: 'network', error: e.message }); });
+        req.write(bodyBuf);
+        req.end();
+      } catch (e) {
+        finish({ ok: false, code: 'exception', error: e.message });
+      }
+    });
+  });
+
   // 把 URL 路径风格映射到 NeteaseCloudMusicApi 的函数名
   const PATH_MAP = {
     '/search': 'search',
@@ -537,6 +599,12 @@ function registerIPC() {
 app.whenReady().then(async () => {
   ensureDataDir();
   migrateSourceSettings();
+  // 听歌识曲需要麦克风：放行 media 权限
+  try {
+    const { session } = require('electron');
+    session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => callback(true));
+    session.defaultSession.setPermissionCheckHandler(() => true);
+  } catch (e) {}
   registerIPC();
   startMusicApi();
   startLxSource();

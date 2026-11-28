@@ -48,6 +48,9 @@ contextBridge.exposeInMainWorld('melody', {
   searchMulti: (keyword, source, limit) => ipcRenderer.invoke('search:multi', { keyword, source, limit }),
   searchSources: () => ipcRenderer.invoke('search:sources'),
 
+  // 听歌识曲：把录音（base64）交给主进程上传识别，绕过页面跨域限制
+  recognizeAudio: (base64, mime, token) => ipcRenderer.invoke('audio:recognize', { base64, mime, token }),
+
   // 外部链接
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url)
 });
