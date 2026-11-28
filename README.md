@@ -2,14 +2,14 @@
 
 简洁好用的桌面音乐播放器，带个性化推荐播放。
 
-![版本](https://img.shields.io/badge/版本-v2.0.15-blue) ![平台](https://img.shields.io/badge/平台-Windows-lightgrey) ![协议](https://img.shields.io/badge/许可-Apache--2.0-green)
+![版本](https://img.shields.io/badge/版本-v2.0.16-blue) ![平台](https://img.shields.io/badge/平台-Windows-lightgrey) ![协议](https://img.shields.io/badge/许可-Apache--2.0-green)
 
 ## 下载
 
 | 文件 | 说明 |
 |---|---|
-| [AX-Music-2.0.15-Setup.exe](https://github.com/EastWind06/AX-Music/releases/download/v2.0.15/AX-Music-2.0.15-Setup.exe) | 安装版（推荐） |
-| [AX-Music-2.0.15-win64.zip](https://github.com/EastWind06/AX-Music/releases/download/v2.0.15/AX-Music-2.0.15-win64.zip) | 免安装绿色版 |
+| [AX-Music-2.0.16-Setup.exe](https://github.com/EastWind06/AX-Music/releases/download/v2.0.16/AX-Music-2.0.16-Setup.exe) | 安装版（推荐） |
+| [AX-Music-2.0.16-win64.zip](https://github.com/EastWind06/AX-Music/releases/download/v2.0.16/AX-Music-2.0.16-win64.zip) | 免安装绿色版 |
 
 > 其他版本请前往 [Releases](https://github.com/EastWind06/AX-Music/releases) 页面下载。
 
@@ -20,6 +20,9 @@
 - **搜索**：多平台聚合搜索 + 联想词，可切换「单曲 / 歌单」两种结果
 - **歌单搜索**：网易云 / QQ 音乐 / 酷狗音乐三个平台都能搜，一键整份收藏进「我的歌单」
 - **桌面歌词**：独立透明悬浮窗，两行显示，当前句逐字扫光，可拖到任意位置、可锁定穿透
+- **动态效果**：可选下雨 / 下雪 / 落叶，雨滴雪花自然飘落，在播放栏上缘溅起、弹起、翻滚
+- **竹青主题**：默认配色改为竹青，并同步更新了软件图标
+- **宝藏歌单**：整批缓存，重进软件不刷新，点「换一批」才更新
 - **主题**：珊瑚、晴空、竹青、紫鸢、暖阳、暗夜六套配色，即时切换并记住
 - **播放**：歌词同步滚动、可拖动/点击跳转、封面取色背景、播放列表
 - **我的歌单**：新建空歌单后，在任意歌曲上点「加入歌单」逐首收藏，支持重命名、移除、播放

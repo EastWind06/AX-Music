@@ -263,6 +263,7 @@ let lyricWindow = null;
 let lastLyricState = null;
 let lyricBoundsTimer = null;
 let lyricLocked = false;
+let lyricShortcutFailed = false;
 const LYRIC_BOUNDS_FILE = path.join(app.getPath('userData'), 'lyric-window.json');
 
 function readLyricBounds() {
@@ -347,6 +348,7 @@ function setLyricLock(on) {
     lyricWindow.setIgnoreMouseEvents(lyricLocked, { forward: true });
     lyricWindow.webContents.send('lyric:lock', lyricLocked);
   }
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('lyric:lock', lyricLocked);
   refreshTrayMenu();
 }
 
@@ -525,8 +527,10 @@ function refreshTrayMenu() {
 }
 
 function createTray() {
-  const icon = path.join(__dirname, 'build', 'icon.png');
-  if (!fs.existsSync(icon)) return;
+  // 打包时 build/ 不进 asar，托盘图标放在 src/ 下保证存在；开发环境回退 build/
+  const icon = [path.join(__dirname, 'src', 'icon.png'), path.join(__dirname, 'build', 'icon.png')]
+    .find(p => fs.existsSync(p));
+  if (!icon) { console.error('[Tray] 找不到托盘图标，托盘未创建'); return; }
   try {
     tray = new Tray(icon);
     tray.setToolTip('AX Music');
@@ -843,11 +847,15 @@ app.whenReady().then(async () => {
   createTray();
   // 桌面歌词锁定/解锁快捷键（锁定后鼠标穿透，靠它或托盘菜单解开）
   try {
-    globalShortcut.register('CommandOrControl+Alt+L', () => {
+    const ok = globalShortcut.register('CommandOrControl+Alt+L', () => {
       if (lyricWindow && !lyricWindow.isDestroyed()) setLyricLock(!lyricLocked);
       else createLyricWindow();
     });
-  } catch (e) { /* 快捷键被占用时忽略 */ }
+    if (!ok) {
+      console.warn('[Shortcut] Ctrl+Alt+L 注册失败（被其他程序占用）');
+      lyricShortcutFailed = true;
+    }
+  } catch (e) { lyricShortcutFailed = true; }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

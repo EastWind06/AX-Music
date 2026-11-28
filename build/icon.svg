@@ -1,12 +1,12 @@
 <svg width="256" height="256" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#ff7a6b"/>
-      <stop offset="1" stop-color="#e8384f"/>
+      <stop offset="0" stop-color="#3ec98f"/>
+      <stop offset="1" stop-color="#0c8f68"/>
     </linearGradient>
     <linearGradient id="note" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#ffd9d4"/>
+      <stop offset="1" stop-color="#d3f4e4"/>
     </linearGradient>
   </defs>
   <rect width="256" height="256" rx="58" fill="url(#bg)"/>
@@ -17,6 +17,12 @@
     <ellipse cx="86" cy="172" rx="24" ry="19" transform="rotate(-18 86 172)"/>
     <rect x="103" y="76" width="13" height="98" rx="6"/>
     <path d="M116 78 c26 4 40 14 40 34 0 4-3 7-7 6 -3-1-4-4-5-8 -3-12-12-19-28-20 z"/>
+  </g>
+  <!-- 竹叶点缀 -->
+  <g fill="#0a6b4d" opacity=".85">
+    <ellipse cx="196" cy="64" rx="26" ry="9" transform="rotate(-32 196 64)"/>
+    <ellipse cx="222" cy="92" rx="20" ry="7.5" transform="rotate(-18 222 92)"/>
+    <ellipse cx="176" cy="94" rx="17" ry="6.5" transform="rotate(-52 176 94)"/>
   </g>
   <!-- AX 字样 -->
   <text x="150" y="196" font-family="'Segoe UI', Arial, sans-serif" font-size="88" font-weight="800" fill="#ffffff" text-anchor="middle" letter-spacing="-2">AX</text>

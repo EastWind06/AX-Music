@@ -17,16 +17,17 @@ const App = (() => {
   let lyricManualUntil = 0;   // 手动滚动歌词后暂停自动跟随的时间戳
 
   /* ---------- 主题 ---------- */
+  const DEFAULT_THEME = 'jade';
   const THEMES = [
-    { id: 'coral', name: '珊瑚', color: '#e8604c', desc: '默认暖红' },
+    { id: 'coral', name: '珊瑚', color: '#e8604c', desc: '经典暖红' },
     { id: 'azure', name: '晴空', color: '#3b7cf6', desc: '清爽蓝调' },
-    { id: 'jade', name: '竹青', color: '#12a179', desc: '静谧青绿' },
+    { id: 'jade', name: '竹青', color: '#12a179', desc: '默认主题 · 静谧青绿' },
     { id: 'violet', name: '紫鸢', color: '#7c5cf7', desc: '柔和紫调' },
     { id: 'amber', name: '暖阳', color: '#dd8a15', desc: '暖杏橘色' },
     { id: 'dark', name: '暗夜', color: '#f0654f', desc: '深色护眼' }
   ];
   function applyTheme(id) {
-    if (!THEMES.some(t => t.id === id)) id = 'coral';
+    if (!THEMES.some(t => t.id === id)) id = DEFAULT_THEME;
     document.documentElement.dataset.theme = id;
     try { localStorage.setItem('ax-theme', id); } catch (e) {}
     $$('.theme-card').forEach(c => c.classList.toggle('active', c.dataset.themeId === id));
@@ -312,29 +313,33 @@ const App = (() => {
         });
       });
 
-      // 宝藏歌单库：网易云歌单广场的真实网友合集（带播放量，实时更新，支持换一批）
-      // 每次进入页面从随机页开始，避免每次打开都是同样的歌单
+      // 宝藏歌单库：网易云歌单广场的真实网友合集（带播放量，支持换一批）
+      // v2.0.16：整批结果持久缓存到 localStorage——重进软件不重新抓取，
+      // 只有点右上角「换一批」才换页请求，避免每次启动都刷一遍
       const TREASURE_MAX_PAGE = 40;
       const randTreasureOffset = (exclude) => {
         let o;
         do { o = Math.floor(Math.random() * TREASURE_MAX_PAGE) * 10; } while (o === exclude);
         return o;
       };
-      let treasureOffset = randTreasureOffset(-1);
-      async function renderTreasure() {
-        const grid = $('#treasureGrid');
-        if (!grid) return;
-        grid.innerHTML = '<div class="loading-small">加载中...</div>';
+      let treasureCache = null;
+      try { treasureCache = JSON.parse(localStorage.getItem('ax-treasure') || 'null'); } catch (e) {}
+      if (!treasureCache || !Array.isArray(treasureCache.pls)) treasureCache = null;
+      let treasureOffset = treasureCache ? treasureCache.offset : randTreasureOffset(-1);
+
+      async function fetchTreasure() {
         let pls = [];
         // 启动初期接口未就绪会拿不到数据，自动重试 3 次（间隔 3s）
         for (let i = 0; i < 3 && !pls.length; i++) {
           if (i) await new Promise(r => setTimeout(r, 3000));
           pls = await MusicAPI.treasurePlaylists(10, treasureOffset).catch(() => []);
         }
-        if (!pls.length) {
-          grid.innerHTML = '<div class="empty-state">歌单加载失败，请点右上角刷新重试</div>';
-          return;
-        }
+        return pls;
+      }
+
+      function renderTreasureCards(pls) {
+        const grid = $('#treasureGrid');
+        if (!grid) return;
         grid.innerHTML = pls.map((p, i) => `
           <div class="treasure-card" data-pidx="${i}" title="${esc(p.name)}${p.creator ? '\n创建者: ' + p.creator : ''}">
             <div class="tc-cover">${p.cover ? `<img src="${esc(p.cover)}" loading="lazy">` : '<span>♪</span>'}
@@ -362,11 +367,33 @@ const App = (() => {
           });
         });
       }
+      async function renderTreasure() {
+        const grid = $('#treasureGrid');
+        if (!grid) return;
+        // 有缓存直接渲染，不重新请求（重进软件看到的仍是同一批）
+        if (treasureCache && treasureCache.pls.length) { renderTreasureCards(treasureCache.pls); return; }
+        grid.innerHTML = '<div class="loading-small">加载中...</div>';
+        const pls = await fetchTreasure();
+        if (pls.length) {
+          treasureCache = { offset: treasureOffset, pls };
+          try { localStorage.setItem('ax-treasure', JSON.stringify(treasureCache)); } catch (e) {}
+          renderTreasureCards(pls);
+        } else {
+          grid.innerHTML = '<div class="empty-state">歌单加载失败，请点右上角刷新重试</div>';
+        }
+      }
       renderTreasure();
       const tmore = $('#treasureMore');
       if (tmore) tmore.addEventListener('click', async () => {
-        // 换一批 = 跳到新的随机页，每次看到的内容都不同
+        // 手动刷新：换一批 = 跳到新的随机页重新抓取并更新缓存
+        const grid = $('#treasureGrid');
+        if (grid) grid.innerHTML = '<div class="loading-small">正在换一批...</div>';
         treasureOffset = randTreasureOffset(treasureOffset);
+        const pls = await fetchTreasure();
+        if (pls.length) {
+          treasureCache = { offset: treasureOffset, pls };
+          try { localStorage.setItem('ax-treasure', JSON.stringify(treasureCache)); } catch (e) {}
+        }
         renderTreasure();
       });
 
@@ -1119,6 +1146,17 @@ const App = (() => {
       </div>
 
       <div class="profile-card">
+        <h3>✨ 动态效果</h3>
+        <p style="color:var(--text-sub);font-size:12px;margin-bottom:14px">画面里会有雨滴 / 雪花 / 落叶自然飘落，落到下方播放栏的上边缘并溅起、弹起、翻滚</p>
+        <div class="fx-grid">
+          ${FX_MODES.map(f => `<div class="fx-card${f.id === fxMode ? ' active' : ''}" data-fx="${f.id}" title="${f.desc}">
+            <span class="fx-icon">${f.icon}</span>
+            <span class="fx-name">${f.name}</span>
+          </div>`).join('')}
+        </div>
+      </div>
+
+      <div class="profile-card">
         <h3>🎵 音源列表</h3>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
           <span style="color:var(--text-sub);font-size:12px">点击「使用」切换音源，立即生效并记住选择</span>
@@ -1178,7 +1216,7 @@ const App = (() => {
     `;
 
     // 主题选择
-    applyTheme(document.documentElement.dataset.theme || 'coral');
+    applyTheme(document.documentElement.dataset.theme || DEFAULT_THEME);
     $$('.theme-card').forEach(card => {
       card.addEventListener('click', () => {
         const id = card.dataset.themeId;
@@ -1186,6 +1224,11 @@ const App = (() => {
         const t = THEMES.find(x => x.id === id);
         showToast('已切换主题：' + (t ? t.name : id));
       });
+    });
+
+    // 动态效果选择
+    $$('.fx-card').forEach(card => {
+      card.addEventListener('click', () => setWeatherFx(card.dataset.fx));
     });
 
     $('#importSourceBtn').addEventListener('click', async () => {
@@ -1988,6 +2031,177 @@ const App = (() => {
     }, 300);
   }
 
+  /* ---------- 动态效果（下雨 / 下雪 / 落叶，落到播放栏上边缘） ---------- */
+  const FX_MODES = [
+    { id: 'none', name: '无', icon: '⚪', desc: '关闭动态效果' },
+    { id: 'rain', name: '下雨', icon: '🌧', desc: '雨滴斜落，在播放栏上缘溅起水花' },
+    { id: 'snow', name: '下雪', icon: '❄', desc: '雪花飘落，落到播放栏上缘轻轻弹起、慢慢消融' },
+    { id: 'leaf', name: '落叶', icon: '🍂', desc: '落叶打着旋飘下，落在播放栏上缘翻滚停留' }
+  ];
+  let fxCanvas = null, fxCtx = null, fxMode = 'none';
+  let fxParticles = [], fxHits = [], fxRaf = 0, fxLastT = 0, fxT = 0;
+
+  function fxGround() {
+    const bar = $('#playerbar');
+    if (!bar) return innerHeight;
+    const r = bar.getBoundingClientRect();
+    return r.top > 0 ? r.top : innerHeight;
+  }
+
+  function ensureFxCanvas() {
+    if (fxCanvas) return;
+    fxCanvas = document.createElement('canvas');
+    fxCanvas.id = 'weatherFx';
+    // 画布盖在内容之上、播放栏(z-index:90)之下：粒子落到栏后面，只露出边缘以上的部分
+    fxCanvas.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:85;';
+    document.body.appendChild(fxCanvas);
+    fxCtx = fxCanvas.getContext('2d');
+    const resize = () => { fxCanvas.width = innerWidth; fxCanvas.height = innerHeight; };
+    resize();
+    window.addEventListener('resize', resize);
+  }
+
+  function fxSpawn(mode, first) {
+    const y0 = first ? Math.random() * innerHeight * 0.9 : -40;
+    if (mode === 'rain') return {
+      x: Math.random() * (innerWidth + 160) - 80, y: y0,
+      len: 11 + Math.random() * 14, sp: 780 + Math.random() * 460, a: .26 + Math.random() * .3
+    };
+    if (mode === 'snow') return {
+      x: Math.random() * innerWidth, y: y0,
+      r: 1.6 + Math.random() * 2.3, sp: 42 + Math.random() * 52,
+      ph: Math.random() * 6.28, sw: 16 + Math.random() * 26, a: .55 + Math.random() * .45
+    };
+    const hues = ['#c98a3d', '#b9552f', '#d8a94e', '#8f9a3f', '#a86f43', '#cf6b35'];
+    return {
+      x: Math.random() * innerWidth, y: y0,
+      sp: 36 + Math.random() * 40, ph: Math.random() * 6.28, sw: 42 + Math.random() * 58,
+      rot: Math.random() * 6.28, vr: (Math.random() - .5) * 2.4,
+      s: 6.5 + Math.random() * 5.5, c: hues[(Math.random() * hues.length) | 0], a: .9
+    };
+  }
+
+  function fxRespawn(p, mode, g) {
+    p.y = -40; p.x = Math.random() * (innerWidth + 160) - 80;
+    if (mode !== 'rain') p.x = Math.random() * innerWidth;
+  }
+
+  function drawLeaf(ctx, x, y, rot, size, color, alpha) {
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(rot); ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, size, size * .46, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(110, 66, 28, .55)'; ctx.lineWidth = .8;
+    ctx.beginPath(); ctx.moveTo(-size, 0); ctx.lineTo(size, 0); ctx.stroke();
+    ctx.restore();
+  }
+
+  function fxFrame(t) {
+    fxRaf = requestAnimationFrame(fxFrame);
+    const dt = Math.min(.05, (t - fxLastT) / 1000 || .016);
+    fxLastT = t; fxT = t;
+    const g = fxGround(), ctx = fxCtx, mode = fxMode;
+    ctx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+    const wind = Math.sin(t / 2400) * 16 + Math.sin(t / 800) * 5;
+
+    for (const p of fxParticles) {
+      if (mode === 'rain') {
+        p.y += p.sp * dt; p.x += wind * 1.7 * dt;
+        ctx.strokeStyle = 'rgba(174, 202, 236,' + p.a + ')';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - wind * .14, p.y - p.len);
+        ctx.stroke();
+        if (p.y >= g) { fxRainHit(p.x, g, wind); fxRespawn(p, mode, g); }
+      } else if (mode === 'snow') {
+        p.y += p.sp * dt;
+        const sway = Math.sin(t / 1000 + p.ph) * p.sw;
+        ctx.fillStyle = 'rgba(255,255,255,' + p.a + ')';
+        ctx.beginPath();
+        ctx.arc(p.x + sway, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+        if (p.y >= g) {
+          // 落到播放栏上缘：轻轻弹起一小下，再留一小片慢慢消融
+          fxHits.push({ type: 'flake', x: p.x + sway, y: g - 1, r: p.r * .8, life: 1.4 + Math.random() });
+          fxHits.push({ type: 'bounce', x: p.x + sway, y: g - 1, vx: (Math.random() - .5) * 36, vy: -(14 + Math.random() * 26), r: p.r * .6, life: .5 });
+          fxRespawn(p, mode, g);
+        }
+      } else if (mode === 'leaf') {
+        p.y += (p.sp + Math.sin(t / 900 + p.ph) * 12) * dt;
+        const sway = Math.sin(t / 1100 + p.ph) * p.sw;
+        p.rot += p.vr * dt;
+        drawLeaf(ctx, p.x + sway, p.y, p.rot + Math.sin(t / 700 + p.ph) * .7, p.s, p.c, p.a);
+        if (p.y >= g) {
+          fxHits.push({ type: 'leaf', x: p.x + sway, y: g - 2, rot: p.rot, s: p.s, c: p.c, life: 2.6, vx: 14 + Math.random() * 22 });
+          fxRespawn(p, mode, g);
+        }
+      }
+    }
+
+    // 命中播放栏上缘的交互效果
+    for (let i = fxHits.length - 1; i >= 0; i--) {
+      const h = fxHits[i];
+      h.life -= dt;
+      if (h.life <= 0) { fxHits.splice(i, 1); continue; }
+      if (h.type === 'rain-drop') {
+        h.vy += 620 * dt; h.x += h.vx * dt; h.y += h.vy * dt;
+        ctx.fillStyle = 'rgba(174, 202, 236,' + Math.min(.75, h.life * 2) + ')';
+        ctx.beginPath(); ctx.arc(h.x, h.y, 1.1, 0, Math.PI * 2); ctx.fill();
+      } else if (h.type === 'rain-ripple') {
+        const k = 1 - h.life / h.max;
+        ctx.strokeStyle = 'rgba(174, 202, 236,' + (h.life / h.max) * .6 + ')';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(h.x, h.y, 3 + k * h.w, (3 + k * h.w) * .3, 0, Math.PI, Math.PI * 2);
+        ctx.stroke();
+      } else if (h.type === 'flake') {
+        ctx.fillStyle = 'rgba(255,255,255,' + Math.min(.8, h.life * .55) + ')';
+        ctx.beginPath(); ctx.ellipse(h.x, h.y, h.r * 1.6, h.r * .55, 0, 0, Math.PI * 2); ctx.fill();
+      } else if (h.type === 'bounce') {
+        h.vy += 320 * dt; h.x += h.vx * dt; h.y += h.vy * dt;
+        ctx.fillStyle = 'rgba(255,255,255,' + Math.min(.85, h.life * 1.6) + ')';
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2); ctx.fill();
+      } else if (h.type === 'leaf') {
+        h.x += h.vx * dt; h.rot += .6 * dt;
+        drawLeaf(ctx, h.x, h.y, h.rot, h.s, h.c, Math.min(.85, h.life * .5));
+      }
+    }
+  }
+
+  function fxRainHit(x, g, wind) {
+    const n = 2 + (Math.random() * 2 | 0);
+    for (let i = 0; i < n; i++) {
+      fxHits.push({ type: 'rain-drop', x, y: g - 1, vx: (Math.random() - .5) * 130 - wind, vy: -(60 + Math.random() * 110), life: .38 });
+    }
+    fxHits.push({ type: 'rain-ripple', x, y: g, w: 10 + Math.random() * 8, life: .5, max: .5 });
+  }
+
+  function applyWeatherFx(mode) {
+    if (!FX_MODES.some(m => m.id === mode)) mode = 'none';
+    fxMode = mode;
+    cancelAnimationFrame(fxRaf); fxRaf = 0; fxHits = [];
+    if (mode === 'none') {
+      if (fxCanvas) fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+      return;
+    }
+    ensureFxCanvas();
+    const counts = { rain: 85, snow: 65, leaf: 16 };
+    fxParticles = Array.from({ length: counts[mode] }, () => fxSpawn(mode, true));
+    fxLastT = performance.now();
+    fxRaf = requestAnimationFrame(fxFrame);
+  }
+
+  function setWeatherFx(mode) {
+    Store.setSetting('weatherFx', mode);
+    applyWeatherFx(mode);
+    $$('.fx-card').forEach(c => c.classList.toggle('active', c.dataset.fx === mode));
+    const m = FX_MODES.find(x => x.id === mode);
+    showToast('动态效果：' + (m ? m.name : mode));
+  }
+
   /* ---------- 桌面歌词（独立透明置顶窗口，可拖动） ---------- */
   let lyricWinOn = false;
   let dlTimer = null;
@@ -2014,7 +2228,7 @@ const App = (() => {
       song: s ? { title: s.title, artist: s.artist } : null,
       time: a ? (a.currentTime || 0) : 0,
       playing: !!(a && !a.paused && !a.ended && a.currentTime > 0),
-      theme: document.documentElement.dataset.theme || 'coral'
+      theme: document.documentElement.dataset.theme || DEFAULT_THEME
     };
   }
 
@@ -2119,6 +2333,10 @@ const App = (() => {
         else if (cmd === 'next') { Player.next(); updatePlayerBar(); }
       });
     }
+    // 桌面歌词锁定 / 解锁时给出操作提示（锁定后鼠标穿透，必须知道怎么解开）
+    if (window.melody.onLyricLock) window.melody.onLyricLock(on => {
+      showToast(on ? '桌面歌词已锁定：Ctrl+Alt+L 或右键托盘图标解锁' : '桌面歌词已解锁，可拖动位置');
+    });
     // 从托盘菜单打开歌词窗口时，主界面同步进入推送状态
     if (window.melody.onLyricOpened) window.melody.onLyricOpened(() => {
       if (lyricWinOn) return;
@@ -2359,8 +2577,22 @@ const App = (() => {
     bindAgreement();
     await Store.init();
     // 应用上次选择的主题（localStorage 已在 head 内联脚本中先行设置，这里以本地数据为准）
-    try { applyTheme((Store.getSettings() || {}).theme || localStorage.getItem('ax-theme') || 'coral'); }
-    catch (e) { applyTheme('coral'); }
+    // v2.0.16 起默认主题改为「竹青」：旧版未主动换过主题（仍是旧默认珊瑚）的一次性迁移
+    try {
+      const st = Store.getSettings() || {};
+      if (!st['theme-jade-migrated']) {
+        if (st.theme === 'coral' || localStorage.getItem('ax-theme') === 'coral') {
+          st.theme = 'jade';
+          localStorage.setItem('ax-theme', 'jade');
+          Store.setSetting('theme', 'jade');
+        }
+        Store.setSetting('theme-jade-migrated', 1);
+      }
+      applyTheme(st.theme || localStorage.getItem('ax-theme') || DEFAULT_THEME);
+    }
+    catch (e) { applyTheme(DEFAULT_THEME); }
+    // 动态效果：恢复上次的下雨 / 下雪 / 落叶设置
+    try { applyWeatherFx((Store.getSettings() || {}).weatherFx || 'none'); } catch (e) {}
     Player.setCallbacks(onPlayerUpdate, onSongChange);
     bindEvents();
     startLyricSync();
