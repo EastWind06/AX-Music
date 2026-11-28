@@ -283,7 +283,14 @@ const App = (() => {
       });
 
       // 宝藏歌单库：网易云歌单广场的真实网友合集（带播放量，实时更新，支持换一批）
-      let treasureOffset = 0;
+      // 每次进入页面从随机页开始，避免每次打开都是同样的歌单
+      const TREASURE_MAX_PAGE = 40;
+      const randTreasureOffset = (exclude) => {
+        let o;
+        do { o = Math.floor(Math.random() * TREASURE_MAX_PAGE) * 10; } while (o === exclude);
+        return o;
+      };
+      let treasureOffset = randTreasureOffset(-1);
       async function renderTreasure() {
         const grid = $('#treasureGrid');
         if (!grid) return;
@@ -323,9 +330,8 @@ const App = (() => {
       renderTreasure();
       const tmore = $('#treasureMore');
       if (tmore) tmore.addEventListener('click', async () => {
-        treasureOffset += 10;
-        const pls = await MusicAPI.treasurePlaylists(10, treasureOffset).catch(() => []);
-        if (!pls.length) { treasureOffset = 0; showToast('已翻到最后一页，从头开始'); }
+        // 换一批 = 跳到新的随机页，每次看到的内容都不同
+        treasureOffset = randTreasureOffset(treasureOffset);
         renderTreasure();
       });
 
@@ -855,20 +861,9 @@ const App = (() => {
       </div>
 
       <div class="profile-card">
-        <h3>📋 运行日志</h3>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-          <span style="color:var(--text-sub);font-size:12px">音源脚本实时日志（脱敏后）</span>
-          <button class="hero-btn" id="refreshLogs" style="padding:6px 12px;font-size:11px">刷新日志</button>
-        </div>
-        <div id="lxLogs" style="background:#1e1e1e;color:#d4d4d4;border-radius:8px;padding:14px;font-size:11px;max-height:260px;overflow:auto;font-family:Consolas,monospace;line-height:1.6">
-          加载中...
-        </div>
-      </div>
-
-      <div class="profile-card">
         <h3>ℹ️ 关于软件</h3>
         <div class="about-row"><span class="about-label">软件名称</span><b>AX Music</b></div>
-        <div class="about-row"><span class="about-label">版本</span><b>v2.0.6</b></div>
+        <div class="about-row"><span class="about-label">版本</span><b>v2.0.7</b></div>
         <div class="about-row"><span class="about-label">软件作用</span><b>本地音乐播放器：多平台搜索播放、歌词与封面、个性化推荐、沉浸式漫游</b></div>
         <div class="about-row"><span class="about-label">作者</span><b>by 东风敬我桂花酒</b></div>
         <div class="about-row"><span class="about-label">开源许可</span><b>Apache License 2.0</b></div>
@@ -917,17 +912,6 @@ const App = (() => {
       }
     });
 
-    async function loadLogs() {
-      try {
-        const logs = await window.melody.lxLogs();
-        const el = $('#lxLogs');
-        if (el) el.innerHTML = logs.length
-          ? logs.map(l => esc(l)).join('<br>')
-          : '暂无日志';
-      } catch (e) {}
-    }
-    $('#refreshLogs').addEventListener('click', loadLogs);
-    loadLogs();
   }
 
   /* ---------- 搜索结果 ---------- */
@@ -952,6 +936,55 @@ const App = (() => {
     return '';
   }
 
+  /* ---------- 封面补齐与校正 ---------- */
+  // 封面加载失败（防盗链/失效链接）时兜底：换跨平台准确封面
+  window.__coverFix = (img) => {
+    try {
+      const row = img.closest('.song-row');
+      if (!row) return;
+      const song = lastSearchResults && lastSearchResults[parseInt(row.dataset.idx)];
+      if (!song) return;
+      MusicAPI.getCover({ ...song, force: true }).then(url => {
+        if (!url || !img.isConnected) return;
+        img.classList.remove('cover-broken');
+        img.style.display = '';
+        img.src = url;
+        song.cover = url;
+      }).catch(() => {});
+    } catch (e) {}
+  };
+
+  // 搜索结果渲染后的批量校正通道：并发 3，逐行用网易云等平台的准确专辑图
+  // 替换源站返回的错图（封面和歌对不上）；无封面的占位符也会补成真封面
+  let coverEnrichSeq = 0;
+  function enrichSearchCovers(songs, resultBox) {
+    const seq = ++coverEnrichSeq;
+    const items = songs.map((s, i) => ({ s, i })).filter(x => x.s);
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < items.length) {
+        if (seq !== coverEnrichSeq || lastSearchResults !== songs) return;
+        const { s, i } = items[cursor++];
+        try {
+          const url = await MusicAPI.getCover({ ...s, force: true });
+          if (seq !== coverEnrichSeq || lastSearchResults !== songs) return;
+          if (!url) continue;
+          s.cover = url;
+          const btn = resultBox.querySelector(`.song-row[data-idx="${i}"] .song-cover-btn`);
+          if (!btn) continue;
+          const img = btn.querySelector('.song-cover');
+          if (img) {
+            if (img.src !== url) { img.src = url; img.classList.remove('cover-broken'); img.style.display = ''; }
+          } else {
+            // 占位符 → 真封面
+            btn.innerHTML = `<img class="song-cover" src="${esc(url)}" loading="lazy" referrerpolicy="no-referrer" data-cover="${esc(url)}">`;
+          }
+        } catch (e) { /* 单行失败不阻塞后续 */ }
+      }
+    };
+    for (let k = 0; k < 3; k++) worker();
+  }
+
   /** 洛雪搜索页同款列表行：# / 歌曲名 / 艺术家 / 专辑名 / 时长 */
   function lxSongRowHTML(song, idx) {
     const playing = Player.currentSong() && String(Player.currentSong().id) === String(song.id);
@@ -962,7 +995,9 @@ const App = (() => {
         <div class="idx">${playing ? '♪' : idx + 1}</div>
         <div class="song-main">
           <button class="song-cover-btn" data-act="detail" title="查看歌曲封面与歌词">
-            ${song.cover ? `<img class="song-cover" src="${esc(song.cover)}" loading="lazy" onerror="this.style.display='none'">` : '<span class="song-cover-ph">♪</span>'}
+            ${song.cover
+              ? `<img class="song-cover" src="${esc(song.cover)}" loading="lazy" referrerpolicy="no-referrer" data-cover="${esc(song.cover)}" onerror="this.onerror=null;this.classList.add('cover-broken');if(window.__coverFix)window.__coverFix(this)">`
+              : '<span class="song-cover-ph">♪</span>'}
           </button>
           <div class="song-name" title="${esc(song.title)}">${esc(song.title)}</div>
           ${badges.map(b => `<span class="quality-badge">${b}</span>`).join('')}
@@ -1044,16 +1079,9 @@ const App = (() => {
           ${songs.map((s, i) => lxSongRowHTML(s, i)).join('')}
         </div>`;
       bindSongRows(songs);
-      // 无封面的歌曲异步跨平台补齐（不阻塞列表显示）
-      songs.forEach((s, i) => {
-        if (s.cover) return;
-        MusicAPI.getCover(s).then(url => {
-          if (!url || lastSearchResults !== songs) return;
-          s.cover = url;
-          const row = resultBox.querySelector(`.song-row[data-idx="${i}"] .song-cover-btn`);
-          if (row) row.innerHTML = `<img class="song-cover" src="${esc(url)}" loading="lazy" onerror="this.style.display='none'">`;
-        }).catch(() => {});
-      });
+      // 封面补齐 + 校正（不阻塞列表显示）：
+      // 1) 无封面 → 跨平台补齐；2) 有封面 → 后台用网易云准确专辑图校正源站错图
+      enrichSearchCovers(songs, resultBox);
     } catch (e) {
       resultBox.innerHTML = `<div class="empty-state"><h3>搜索失败</h3><p>${esc(e.message || '网络异常')}</p>
         <button class="mini-btn" id="searchRetryBtn" style="margin-top:10px">重试搜索</button></div>`;
@@ -1099,7 +1127,7 @@ const App = (() => {
         <div class="detail-main">
           <div class="detail-left">
             <div class="detail-cover-wrap" id="detailCoverWrap">
-              ${song.cover ? `<img id="detailCover" class="detail-cover" src="${esc(song.cover)}" alt="封面">` : '<div id="detailCover" class="detail-cover detail-cover-ph">♪</div>'}
+              ${song.cover ? `<img id="detailCover" class="detail-cover" src="${esc(song.cover)}" alt="封面" referrerpolicy="no-referrer">` : '<div id="detailCover" class="detail-cover detail-cover-ph">♪</div>'}
             </div>
             <div class="detail-meta">
               <h1 id="detailTitle">${esc(song.title)}</h1>
@@ -1107,12 +1135,17 @@ const App = (() => {
               <div class="detail-actions">
                 <button class="hero-btn" id="detailPlay">▶ 播放</button>
                 <button class="hero-btn ghost" id="detailLike">${liked ? '♥ 已喜欢' : '♡ 喜欢'}</button>
+                <button class="hero-btn ghost" id="detailShare"><svg viewBox="0 0 24 24" width="13" height="13" style="vertical-align:-2px"><path fill="currentColor" d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg> 分享</button>
               </div>
             </div>
           </div>
           <div class="detail-lyric">
-            <div class="detail-lyric-title">歌词</div>
+            <div class="detail-tabs">
+              <button class="detail-tab active" data-tab="lyric">歌词</button>
+              <button class="detail-tab" data-tab="comments">评论<span id="cmtCount"></span></button>
+            </div>
             <div class="detail-lyric-body" id="detailLyricBody"><div class="no-lyric">加载歌词中...</div></div>
+            <div class="detail-cmt-body" id="detailCmtBody" style="display:none"><div class="no-lyric">加载评论中...</div></div>
           </div>
         </div>
       </div>`;
@@ -1136,6 +1169,22 @@ const App = (() => {
       const isLiked = Store.toggleFavorite(song);
       $('#detailLike').textContent = isLiked ? '♥ 已喜欢' : '♡ 喜欢';
       showToast(isLiked ? '已加入我喜欢的' : '已取消喜欢');
+    });
+    $('#detailShare').addEventListener('click', () => shareSong(song));
+
+    // 歌词 / 评论 Tab 切换；评论首次打开时才请求
+    let cmtLoadedFor = null;
+    $$('.detail-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        $$('.detail-tab').forEach(t => t.classList.toggle('active', t === tab));
+        const isLyric = tab.dataset.tab === 'lyric';
+        $('#detailLyricBody').style.display = isLyric ? '' : 'none';
+        $('#detailCmtBody').style.display = isLyric ? 'none' : '';
+        if (!isLyric && cmtLoadedFor !== song.title + '|' + song.artist) {
+          cmtLoadedFor = song.title + '|' + song.artist;
+          loadSongComments(song);
+        }
+      });
     });
 
     // 封面取色做背景
@@ -1184,6 +1233,69 @@ const App = (() => {
     }
   }
 
+  /* ---------- 分享歌曲 ---------- */
+  async function shareSong(song) {
+    if (!song) return;
+    showToast('正在生成分享文案...');
+    try {
+      const text = await MusicAPI.getShareText(song);
+      await copyToClipboard(text);
+      showToast('分享文案已复制，去粘贴给朋友吧');
+    } catch (e) {
+      showToast('复制失败，请重试');
+    }
+  }
+
+  async function copyToClipboard(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch (e) { /* 回落方案 */ }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } finally { ta.remove(); }
+  }
+
+  /* ---------- 歌曲评论（网易云热评/最新） ---------- */
+  async function loadSongComments(song) {
+    const box = $('#detailCmtBody');
+    if (!box) return;
+    box.innerHTML = '<div class="no-lyric">正在加载评论...</div>';
+    try {
+      const data = await MusicAPI.getComments(song, 20);
+      if (!box.isConnected) return;
+      const countEl = $('#cmtCount');
+      if (countEl) countEl.textContent = data.found && data.total ? ` ${data.total > 9999 ? Math.floor(data.total / 10000) + 'w+' : data.total}` : '';
+      if (!data.found || (!data.hot.length && !data.comments.length)) {
+        box.innerHTML = '<div class="no-lyric">没有找到这首歌的网易云评论</div>';
+        return;
+      }
+      const item = (c, cls) => `
+        <div class="cmt-item ${cls || ''}">
+          ${c.avatar ? `<img class="cmt-avatar" src="${esc(c.avatar)}" loading="lazy" referrerpolicy="no-referrer">` : '<div class="cmt-avatar cmt-avatar-ph">♪</div>'}
+          <div class="cmt-main">
+            <div class="cmt-head"><span class="cmt-user">${esc(c.user)}</span><span class="cmt-like">👍 ${c.liked > 9999 ? Math.floor(c.liked / 10000) + 'w+' : c.liked}</span></div>
+            <div class="cmt-content">${esc(c.content)}</div>
+            <div class="cmt-time">${esc(c.time)}</div>
+          </div>
+        </div>`;
+      let html = '';
+      if (data.hot.length) {
+        html += '<div class="cmt-section-title">🔥 热门评论</div>' + data.hot.map(c => item(c, 'hot')).join('');
+      }
+      if (data.comments.length) {
+        html += '<div class="cmt-section-title">最新评论</div>' + data.comments.map(c => item(c)).join('');
+      }
+      box.innerHTML = `<div class="cmt-list">${html}</div>`;
+    } catch (e) {
+      box.innerHTML = '<div class="no-lyric">评论加载失败，请稍后再试</div>';
+    }
+  }
+
   /** 详情页跟随播放换歌：更新歌名 / 歌手 / 封面 / 背景取色 / 喜欢状态 */
   function updateDetailForSong(song) {
     if (currentView !== 'detail' || !song) return;
@@ -1223,7 +1335,7 @@ const App = (() => {
       $('#barTitle').textContent = song.title;
       $('#barArtist').textContent = song.artist;
       const cover = $('#barCover');
-      cover.innerHTML = song.cover ? `<img src="${esc(song.cover)}" loading="lazy">` : '<svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>';
+      cover.innerHTML = song.cover ? `<img src="${esc(song.cover)}" loading="lazy" referrerpolicy="no-referrer">` : '<svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>';
       $('#barLike').classList.toggle('active', Store.isFavorite(song.id));
     }
     updateDrawer();
@@ -1501,6 +1613,8 @@ const App = (() => {
       $('#barLike').classList.toggle('active', liked);
       showToast(liked ? '已加入我喜欢的' : '已取消喜欢');
     });
+
+    $('#barShare').addEventListener('click', () => shareSong(Player.currentSong()));
 
     $('#modeBtn').addEventListener('click', () => {
       const modes = ['loop', 'shuffle', 'single', 'smart'];
