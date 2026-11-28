@@ -50,6 +50,16 @@ const Store = (() => {
       ts: Date.now(),
       ...extra
     };
+    // 播放事件额外保留解析直链必需的字段，否则重开后「最近播放」会把在线歌当离线演示曲
+    if (type === 'play' && song) {
+      event.online = !!song.online;
+      event.demo = !!song.demo;
+      event.source = song.source || '';
+      event.sourceName = song.sourceName || '';
+      event.duration = song.duration || 0;
+      event.localAudio = song.localAudio || '';
+      if (song.lx) event.lx = song.lx;
+    }
     data.events.push(event);
     save();
     return event;
@@ -70,7 +80,11 @@ const Store = (() => {
       artist: Array.isArray(song.artists) ? song.artists.join(',') : song.artist,
       album: song.album || '', cover: song.cover || '',
       tags: song.tags || [], duration: song.duration || 0,
-      demo: !!song.demo, ts: Date.now()
+      online: !!song.online, demo: !!song.demo,
+      source: song.source || '', sourceName: song.sourceName || '',
+      qualities: song.qualities || [], localAudio: song.localAudio || '',
+      ...(song.lx ? { lx: song.lx } : {}),
+      ts: Date.now()
     });
     recordEvent('favorite', song);
     save();
@@ -89,17 +103,99 @@ const Store = (() => {
       seen.add(String(e.id));
       out.push({
         id: e.id, title: e.title, artist: e.artist, album: e.album,
-        cover: e.cover, tags: e.tags || [], ts: e.ts
+        cover: e.cover, tags: e.tags || [], ts: e.ts,
+        duration: e.duration || 0, online: !!e.online, demo: !!e.demo,
+        source: e.source || '', sourceName: e.sourceName || '',
+        localAudio: e.localAudio || '',
+        ...(e.lx ? { lx: e.lx } : {})
       });
     }
     return out;
   }
 
-  function savePlaylist(name, songs) {
-    const pl = { id: Date.now(), name, songs, ts: Date.now() };
-    data.playlists.push(pl);
+  /* ---------- 我的歌单：先建空歌单，之后逐首手动加歌（与桌面版 v2.0.13 同构） ---------- */
+  function _playlists() {
+    if (!Array.isArray(data.playlists)) data.playlists = [];
+    return data.playlists;
+  }
+  function _findPlaylist(id) {
+    return _playlists().find(p => String(p.id) === String(id)) || null;
+  }
+  /** 只保留播放/展示必需字段，避免把整份音源原始对象写进本地存储 */
+  function _slimSong(song) {
+    if (!song) return null;
+    const out = {
+      id: song.id, title: song.title, artist: song.artist, album: song.album || '',
+      cover: song.cover || '', duration: song.duration || 0,
+      online: !!song.online, demo: !!song.demo,
+      source: song.source || '', sourceName: song.sourceName || '',
+      tags: song.tags || [], qualities: song.qualities || [],
+      localAudio: song.localAudio || ''
+    };
+    // 洛雪 musicInfo 是解析播放直链的关键，必须保留
+    if (song.lx) out.lx = song.lx;
+    return out;
+  }
+  function _songKey(s) {
+    return String((s && s.source) || '') + '|' + String((s && (s.id || (s.lx && s.lx.songmid))) || '');
+  }
+
+  function createPlaylist(name) {
+    const pl = {
+      id: 'pl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      name: String(name || '').slice(0, 40) || '我的歌单',
+      songs: [], ts: Date.now()
+    };
+    _playlists().push(pl);
     save();
     return pl;
+  }
+
+  function getPlaylists() { return _playlists().slice().reverse(); }
+
+  function getPlaylist(id) { return _findPlaylist(id); }
+
+  function addSongToPlaylist(id, song) {
+    const pl = _findPlaylist(id);
+    if (!pl || !song) return { ok: false, reason: 'notfound' };
+    if (!Array.isArray(pl.songs)) pl.songs = [];
+    const k = _songKey(song);
+    if (pl.songs.some(s => _songKey(s) === k)) {
+      return { ok: false, reason: 'duplicate', count: pl.songs.length };
+    }
+    pl.songs.push(_slimSong(song));
+    save();
+    return { ok: true, count: pl.songs.length };
+  }
+
+  function removeSongFromPlaylist(id, songId) {
+    const pl = _findPlaylist(id);
+    if (!pl || !Array.isArray(pl.songs)) return false;
+    const before = pl.songs.length;
+    pl.songs = pl.songs.filter(s => String(s.id || (s.lx && s.lx.songmid)) !== String(songId));
+    if (pl.songs.length === before) return false;
+    save();
+    return true;
+  }
+
+  function renamePlaylist(id, name) {
+    const pl = _findPlaylist(id);
+    if (!pl) return false;
+    pl.name = String(name || '').slice(0, 40) || pl.name;
+    save();
+    return true;
+  }
+
+  function deletePlaylist(id) {
+    data.playlists = _playlists().filter(p => String(p.id) !== String(id));
+    save();
+  }
+
+  /** 兼容旧调用：一次性建歌单并塞入一批歌 */
+  function savePlaylist(name, songs) {
+    const pl = createPlaylist(name);
+    (Array.isArray(songs) ? songs : []).forEach(s => addSongToPlaylist(pl.id, s));
+    return _findPlaylist(pl.id) || pl;
   }
 
   function getEvents() { return data.events; }
@@ -143,7 +239,9 @@ const Store = (() => {
 
   return {
     init, save, recordEvent, isFavorite, toggleFavorite, getFavorites, getRecent,
-    savePlaylist, getEvents, getSettings, setSetting, getStats, clearAll,
+    savePlaylist, createPlaylist, getPlaylists, getPlaylist, addSongToPlaylist,
+    removeSongFromPlaylist, renamePlaylist, deletePlaylist,
+    getEvents, getSettings, setSetting, getStats, clearAll,
     saveSession, saveSessionSync, getSession,
     get data() { return data; }
   };

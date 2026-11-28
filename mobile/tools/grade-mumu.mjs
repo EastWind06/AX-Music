@@ -180,6 +180,55 @@ async function main() {
     const ms = JSON.parse(memSaved || '{}');
     score('播放记忆跨重启恢复', ms.has === true && ms.n > 0 && String(memRestored) === String(ms.title), JSON.stringify({saved: memSaved, restored: memRestored}));
 
+    // 19. 我的歌单：新建 + 逐首加入 + 去重（对齐桌面版 v2.0.13）
+    const plTest = await c.ev(`(function(){try{
+      var pl = Store.createPlaylist('评分测试歌单');
+      var song = {id:'pl-song-1',title:'测试歌曲一',artist:'测试歌手',online:false,demo:true,cover:'',source:'',lx:null};
+      var r1 = Store.addSongToPlaylist(pl.id, song);
+      var r2 = Store.addSongToPlaylist(pl.id, song);
+      var got = Store.getPlaylist(pl.id);
+      return JSON.stringify({created:!!pl.id,added:r1.ok,dup:r2.reason,count:got?got.songs.length:0,name:got?got.name:''});
+    }catch(e){return 'ERR:'+e.message}})()`);
+    const plt = JSON.parse(plTest || '{}');
+    score('我的歌单新建/加入/去重', plt.created === true && plt.added === true && plt.dup === 'duplicate' && plt.count === 1, plTest);
+
+    // 20. 歌单整单播放（队列来自歌单歌曲）
+    const plPlay = await c.ev(`(function(){try{
+      var pls = Store.getPlaylists(); var pl = pls.find(function(p){return p.name==='评分测试歌单'}) || pls[0];
+      if(!pl) return 'ERR:no playlist';
+      var songs = (pl.songs||[]).map(function(s){return Object.assign({}, s, {demo:true})});
+      if(!songs.length) return 'ERR:empty';
+      Player.setQueue(songs,0);
+      var q = Player.getQueue();
+      return JSON.stringify({qlen:q.length, title:q[0]&&q[0].song?q[0].song.title:''});
+    }catch(e){return 'ERR:'+e.message}})()`);
+    const plp = JSON.parse(plPlay || '{}');
+    score('歌单整单播放', (plp.qlen || 0) > 0, plPlay);
+
+    // 21. 多主题切换与记忆（v2.0.14 六套配色）
+    await c.ev('(function(){var t=document.querySelector(".tab[data-view=library]");if(t)t.click();})()');
+    await sleep(400);
+    await c.ev('(function(){var t=document.querySelector("[data-libtab=settings]");if(t)t.click();})()');
+    await sleep(700);
+    const themeTest = await c.ev(`(function(){try{
+      var dot = document.querySelector('[data-theme-id="jade"]');
+      if(!dot) return 'ERR:no dot';
+      dot.click();
+      var t1 = document.documentElement.dataset.theme;
+      var saved = localStorage.getItem('ax-theme');
+      var backBtn = document.querySelector('[data-theme-id="coral"]');
+      if(backBtn) backBtn.click();
+      return JSON.stringify({applied:t1, saved:saved, back:document.documentElement.dataset.theme});
+    }catch(e){return 'ERR:'+e.message}})()`);
+    const th = JSON.parse(themeTest || '{}');
+    score('多主题切换与记忆', th.applied === 'jade' && th.saved === 'jade' && th.back === 'coral', themeTest);
+
+    // 22. 封面走 QQ / 网易官方 CDN（v2.0.10 + v2.0.12）
+    await c.ev('window.__gcov=null; AXEngine.cover({name:"晴天",singer:"周杰伦"}).then(function(c){window.__gcov=(c&&c.cover)||""}).catch(function(e){window.__gcov="ERR:"+e.message})');
+    await waitFor(async () => { const x = await c.ev('window.__gcov'); return !!x; }, 30000);
+    const gcov = await c.ev('window.__gcov');
+    score('封面走官方渠道', /(gtimg\.cn|music\.126\.net)/.test(String(gcov || '')), String(gcov).slice(0, 160));
+
     const pass = items.filter(i => i.ok).length;
     const total = items.length;
     console.log(`\n=== 评分: ${pass}/${total} ===`);

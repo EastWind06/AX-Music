@@ -242,6 +242,12 @@ const Player = (() => {
       Store.recordEvent('complete', currentSong(), { playedSec: audio.duration });
       countedComplete = true;
     }
+    // 单曲循环：播完重头再来，不切歌（与桌面版一致）
+    if (mode === 'single') {
+      audio.currentTime = 0;
+      audio.play().catch(() => {});
+      return;
+    }
     next(false);
   });
 

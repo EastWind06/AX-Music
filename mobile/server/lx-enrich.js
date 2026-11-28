@@ -255,6 +255,11 @@ async function getLyric(song) {
 
 /* ---------------- 封面 ---------------- */
 const coverCache = new Map();
+const pendingCovers = new Map();      // 同一首歌并发请求去重（搜索结果里常有重复歌曲）
+const missCache = new Map();          // 确认找不到的歌：短时间内不再重复打接口
+const upgradeAttempted = new Set();   // 旧咪咕缓存每首歌每次运行只尝试升级一次
+const MISS_TTL = 10 * 60 * 1000;
+
 function normalizeCover(url) {
   if (!url || typeof url !== 'string') return '';
   // 网易图片 CDN 支持 https，升级避免混合内容与防盗链
@@ -262,45 +267,162 @@ function normalizeCover(url) {
   return url;
 }
 
-/** 封面：先规范化自带 img；缺失则跨平台按歌名+歌手补封面 */
+/** 官方 CDN 域名：搜索结果已带这类图时直接信任，不再重复打接口 */
+function isOfficialCoverHost(url) {
+  try {
+    const h = new URL(url).hostname.toLowerCase();
+    return /(^|\.)(gtimg\.cn|music\.126\.net)$/.test(h);
+  } catch (_) { return false; }
+}
+
+/* QQ 官方接口的全局熔断 + 节流：模块级共享，所有歌曲共用同一份状态。
+ * 变量若写在每首歌的任务内部，熔断永远触发不了，几十行搜索并发会把接口打爆。 */
+const QQ_MIN_GAP = 320;                         // 相邻两次 QQ 请求的最小间隔
+const QQ_FAIL_LIMIT = 3;                        // 连续硬失败达到此值即熔断
+const QQ_BACKOFF = [0, 60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000];
+let qqFailStreak = 0;
+let qqCooldownUntil = 0;
+let qqBackoffLevel = 0;
+let qqLastAt = 0;
+let qqTail = Promise.resolve();
+let qqRequestCount = 0;
+
+function qqInCooldown() { return Date.now() < qqCooldownUntil; }
+function tripQQBreaker() {
+  qqFailStreak = 0;
+  qqBackoffLevel = Math.min(qqBackoffLevel + 1, QQ_BACKOFF.length - 1);
+  qqCooldownUntil = Date.now() + QQ_BACKOFF[qqBackoffLevel];
+}
+/** 串行化 QQ 请求，保证全局最小间隔，避免并发搜索瞬间打爆接口 */
+function qqThrottled(fn) {
+  const task = qqTail.then(async () => {
+    const wait = QQ_MIN_GAP - (Date.now() - qqLastAt);
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    qqLastAt = Date.now();
+    qqRequestCount++;
+    return fn();
+  });
+  qqTail = task.catch(() => {});
+  return task;
+}
+
+/** 封面：QQ 音乐官方渠道优先；缺失则跨平台补齐
+ *  song.force=true 时为「校正模式」：不信任源站自带 img（部分音源常给非原版封面），
+ *  强制从 QQ 音乐等官方渠道重取，且要求歌名精确匹配。
+ *  例外：img 本身已来自 QQ/网易官方 CDN 时直接采用，避免对同一批歌反复请求。 */
 async function getCover(song) {
   if (!song) return '';
+  const force = !!song.force;
   const own = normalizeCover(song.img || song.cover || (song.lx && song.lx.img) || '');
-  if (own) return own;
+  if (own && (!force || isOfficialCoverHost(own))) return own;
 
   const name = song.name || song.title || '';
   if (!name) return '';
   const artist = song.singer || song.artist || '';
-  const key = 'cover:' + name + ':' + artist;
+  const key = (force ? 'coverF:' : 'cover:') + name + ':' + artist;
   const cached = coverCache.get(key);
-  if (cached) return cached; // 只缓存成功结果；失败不缓存，下次还能重试
-
-  // 五平台并行搜索（QQ/网易带封面概率最高），任一平台拿到封面立即采用，
-  // 大幅缩短「搜索结果出来但封面还是音符图标」的空窗期；瞬时失败并行重试一轮
-  const kw = name + (artist ? ' ' + artist : '');
-  const lower = name.trim().toLowerCase();
-  const pickCover = (r) => {
-    const list = (r && r.songs) || [];
-    if (!list.length) return '';
-    const hit = list.find(s => String(s.name || '').trim().toLowerCase() === lower
-      && (!artist || String(s.singer || '').includes(artist)))
-      || list.find(s => String(s.name || '').trim().toLowerCase() === lower)
-      || list[0];
-    return normalizeCover(hit && hit.img);
-  };
-  const probe = () => Promise.all(
-    ['tx', 'wy', 'kw', 'kg', 'mg'].map(src =>
-      LXR.search(kw, src, 6).then(pickCover).catch(() => ''))
-  );
-  let urls = await probe();
-  let url = urls.find(Boolean) || '';
-  if (!url) {
-    await new Promise(r => setTimeout(r, 300));
-    urls = await probe();
-    url = urls.find(Boolean) || '';
+  // 咪咕图非原版多：校正模式下旧咪咕缓存每首歌只尝试升级一次，避免反复打接口
+  if (cached) {
+    if (!(force && /migu/i.test(cached))) return cached;
+    if (upgradeAttempted.has(key)) return cached;
+    upgradeAttempted.add(key);
   }
-  if (url) coverCache.set(key, url);
-  return url;
+  const missExp = missCache.get(key);
+  if (missExp && Date.now() < missExp) return ''; // 刚确认过找不到，直接跳过
+  if (pendingCovers.has(key)) return pendingCovers.get(key);
+
+  const coverTask = (async () => {
+    const kw = name + (artist ? ' ' + artist : '');
+    const lower = name.trim().toLowerCase();
+    const pickCover = (r) => {
+      const list = (r && r.songs) || [];
+      if (!list.length) return '';
+      const hit = list.find(s => String(s.name || '').trim().toLowerCase() === lower
+        && (!artist || String(s.singer || '').includes(artist)))
+        || list.find(s => String(s.name || '').trim().toLowerCase() === lower)
+        // 校正模式要求命中精确歌名，避免凑数选到别的歌的封面
+        || (force ? null : list[0]);
+      return normalizeCover(hit && hit.img);
+    };
+    const probe = (srcs) => Promise.all(
+      srcs.map(src => LXR.search(kw, src, 6).then(pickCover).catch(() => ''))
+    );
+
+    /** QQ 音乐官方搜索（不依赖音源脚本）：按专辑 mid 拼官方封面 URL，原版率最高 */
+    const qqOfficialCover = async () => {
+      if (qqInCooldown()) return '';   // 熔断期内直接跳过
+      return qqThrottled(async () => {
+        if (qqInCooldown()) return '';
+        try {
+          const resp = await request('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Referer: 'https://y.qq.com/', Origin: 'https://y.qq.com' },
+            body: {
+              comm: { ct: 19, cv: 1859, uin: 0 },
+              req: {
+                method: 'DoSearchForQQMusicDesktop',
+                module: 'music.search.SearchCgiService',
+                param: { search_type: 0, query: kw, page_num: 1, num_per_page: 8 }
+              }
+            },
+            timeout: 8000
+          });
+          const j = parseJSON(resp && resp.body);
+          const code = j && j.req && j.req.code;
+          const badHttp = !j || (code !== undefined && Number(code) !== 0) || (resp && resp.statusCode >= 400);
+          const dataBody = j && j.req && j.req.data && j.req.data.body;
+          const hasSongField = !!(dataBody && dataBody.song);
+          if (badHttp || !hasSongField) {
+            if (++qqFailStreak >= QQ_FAIL_LIMIT) tripQQBreaker();
+            return '';
+          }
+          const list = (dataBody.song.list || []);
+          if (!list.length) {
+            // 有 song 字段但列表为空：冷门歌或被静默限流；连续多首为空即熔断
+            if (++qqFailStreak >= QQ_FAIL_LIMIT) tripQQBreaker();
+            return '';
+          }
+          qqFailStreak = 0;
+          qqBackoffLevel = 0;
+          qqCooldownUntil = 0;
+          const singerOf = s => (s.singer || []).map(a => String(a.name || '')).join('/');
+          const hit = list.find(s => String(s.name || '').trim().toLowerCase() === lower
+            && (!artist || singerOf(s).includes(artist)))
+            || list.find(s => String(s.name || '').trim().toLowerCase() === lower)
+            || (force ? null : list[0]);
+          const mid = hit && hit.album && hit.album.mid;
+          return mid ? 'https://y.gtimg.cn/music/photo_new/T002R500x500M000' + mid + '.jpg' : '';
+        } catch (e) {
+          if (++qqFailStreak >= QQ_FAIL_LIMIT) tripQQBreaker();
+          return '';
+        }
+      });
+    };
+
+    // 优先级：QQ 官方接口 > 音源 tx/wy/kw/kg > 音源 mg（咪咕封面非原版多，最后兜底）
+    let url = await qqOfficialCover();
+    if (!url) {
+      const urls = await probe(['tx', 'wy', 'kw', 'kg']);
+      url = urls.find(Boolean) || '';
+      if (!url) url = (await probe(['mg'])).find(Boolean) || '';
+      // 瞬时失败再给一轮机会（此时 QQ 熔断已生效，不会重复打爆）
+      if (!url) {
+        await new Promise(r => setTimeout(r, 300));
+        url = (await probe(['tx', 'wy', 'kw', 'kg', 'mg'])).find(Boolean) || '';
+      }
+    }
+    if (url) {
+      coverCache.set(key, url);
+      missCache.delete(key);
+    } else {
+      missCache.set(key, Date.now() + (force ? 2 * 60 * 1000 : MISS_TTL));
+    }
+    return url;
+  })();
+
+  pendingCovers.set(key, coverTask);
+  try { return await coverTask; }
+  finally { pendingCovers.delete(key); }
 }
 
 module.exports = { getLyric, getCover, normalizeCover, yrcToLrc };

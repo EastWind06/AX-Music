@@ -31,6 +31,7 @@
   let searchSource = 'kg'; // 与桌面版默认音源一致（小枸音乐）
   let searchKeyword = '';
   let libraryTab = 'favorite';
+  let currentPlId = null;   // 我的歌单：当前打开的歌单 id（null 表示歌单列表）
   let lyricToken = 0;
   let lyricLines = [];
   let activeLyricIdx = -1;
@@ -39,6 +40,29 @@
   let suggestToken = 0;
   let coverEnrichToken = 0;
   let toastTimer = null;
+
+  /* ------------------------------------------------------------ 主题 */
+  const THEMES = [
+    ['coral', '珊瑚', '#e8604c'],
+    ['azure', '晴空', '#3b7cf6'],
+    ['jade', '竹青', '#12a179'],
+    ['violet', '紫鸢', '#7c5cf7'],
+    ['amber', '暖阳', '#dd8a15'],
+    ['dark', '暗夜', '#2b3039']
+  ];
+  function currentTheme() {
+    try {
+      const t = (window.Store && Store.getSettings().theme) || localStorage.getItem('ax-theme') || 'coral';
+      return THEMES.some(x => x[0] === t) ? t : 'coral';
+    } catch (_) { return 'coral'; }
+  }
+  function applyTheme(id, opts = {}) {
+    const t = THEMES.some(x => x[0] === id) ? id : 'coral';
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem('ax-theme', t); } catch (_) {}
+    if (opts.persist !== false && window.Store) Store.setSetting('theme', t);
+    return t;
+  }
 
   /* ------------------------------------------------------------ 基础 UI */
   function showToast(msg, ms = 2200) {
@@ -76,10 +100,13 @@
     return `<img src="${src}" alt="${esc(song.title)}" loading="lazy" onerror="this.style.visibility='hidden'">`;
   }
 
-  function songRow(song, i, extra = '') {
+  function songRow(song, i, extra = '', opts = {}) {
     reg(song);
     const liked = Store.isFavorite(song.id);
     const playing = Player.currentSong() && String(Player.currentSong().id) === String(song.id);
+    const plBtn = opts.inPlaylist
+      ? `<button class="song-act pl-act" data-plremove-id="${esc(song.id)}" aria-label="移出歌单"><span class="pl-glyph">−</span></button>`
+      : `<button class="song-act pl-act" data-addpl-id="${esc(song.id)}" aria-label="加入歌单"><span class="pl-glyph">＋</span></button>`;
     return `<div class="song-row ${playing ? 'playing' : ''}" data-play-id="${esc(song.id)}">
       <div class="song-idx">${i + 1}</div>
       <div class="song-cover">${coverImg(song)}</div>
@@ -87,16 +114,17 @@
         <div class="song-name">${esc(song.title)}${song.online ? `<span class="song-tag">${esc(song.sourceName || '在线')}</span>` : ''}${extra}</div>
         <div class="song-sub">${esc(song.artist)} · ${esc(song.album || 'AX Music')}</div>
       </div>
+      ${plBtn}
       <button class="song-act ${liked ? 'liked' : ''}" data-like-id="${esc(song.id)}" aria-label="喜欢">
         ${ico(liked ? 'heart-fill' : 'heart')}
       </button>
     </div>`;
   }
 
-  function songList(list, extraFn) {
+  function songList(list, extraFn, opts = {}) {
     if (!list || !list.length) return emptyBox('还没有歌曲', 'music');
     registerAll(list);
-    return `<div class="song-list">${list.map((s, i) => songRow(s, i, extraFn ? extraFn(s) : '')).join('')}</div>`;
+    return `<div class="song-list">${list.map((s, i) => songRow(s, i, extraFn ? extraFn(s) : '', opts)).join('')}</div>`;
   }
 
   function emptyBox(text, icon = 'music') {
@@ -361,38 +389,161 @@
   }
 
   /* ------------------------------------------------------------ 我的页 */
+  function favToSong(f) {
+    return reg({
+      id: f.id, title: f.title, artist: f.artist, album: f.album || '', cover: f.cover,
+      tags: f.tags || [], duration: f.duration || 0,
+      online: !!f.online, demo: f.online ? false : f.demo !== false,
+      source: f.source || '', sourceName: f.sourceName || '',
+      qualities: f.qualities || [],
+      lx: f.lx,
+      localAudio: f.localAudio || 'audio/offline-' + (Math.abs(hash(f.id)) % 6 + 1) + '.wav'
+    });
+  }
+
   function renderLibrary() {
     const stats = Store.getStats();
-    const favs = Store.getFavorites().map(f => reg({
-      id: f.id, title: f.title, artist: f.artist, album: f.album || '', cover: f.cover,
-      tags: f.tags || [], duration: f.duration || 0, demo: f.demo !== false,
-      localAudio: 'audio/offline-' + (Math.abs(hash(f.id)) % 6 + 1) + '.wav'
-    }));
-    const recent = Store.getRecent(60).map(r => reg({
-      id: r.id, title: r.title, artist: r.artist, album: r.album || '', cover: r.cover,
-      tags: r.tags || [], duration: 0, demo: true,
-      localAudio: 'audio/offline-' + (Math.abs(hash(r.id)) % 6 + 1) + '.wav'
-    }));
+    const favs = Store.getFavorites().map(favToSong);
+    const recent = Store.getRecent(60).map(r => favToSong({ ...r, demo: r.online ? false : true }));
+
+    let body;
+    if (libraryTab === 'playlist') {
+      body = currentPlId ? playlistDetailHTML(currentPlId) : playlistsHTML();
+    } else if (libraryTab === 'recent') {
+      body = songList(recent, s => '');
+    } else {
+      body = songList(favs);
+    }
 
     $('#view-library').innerHTML = `
       <div class="me-card">
         <div class="me-avatar">${ico('user')}</div>
-        <div><div class="me-name">我的音乐</div><div class="me-desc">已收藏 ${stats.favorites} 首 · 听过 ${stats.uniqueArtists} 位歌手</div></div>
+        <div><div class="me-name">我的音乐</div><div class="me-desc">已收藏 ${stats.favorites} 首 · ${Store.getPlaylists().length} 个歌单 · 听过 ${stats.uniqueArtists} 位歌手</div></div>
       </div>
       <div class="seg">
         <button data-libtab="favorite" class="${libraryTab === 'favorite' ? 'active' : ''}">我喜欢的</button>
         <button data-libtab="recent" class="${libraryTab === 'recent' ? 'active' : ''}">最近播放</button>
+        <button data-libtab="playlist" class="${libraryTab === 'playlist' ? 'active' : ''}">我的歌单</button>
         <button data-libtab="settings" class="${libraryTab === 'settings' ? 'active' : ''}">设置</button>
       </div>
-      <div id="libraryBody">${libraryTab === 'favorite' ? songList(favs) : songList(recent, s => '')}</div>`;
+      <div id="libraryBody">${body}</div>`;
+  }
+
+  /* ---------- 我的歌单：列表（卡片网格 + 新建） ---------- */
+  function playlistsHTML() {
+    const pls = Store.getPlaylists();
+    return `
+      <div class="mypl-create">
+        <input id="newPlName" type="text" maxlength="40" placeholder="给新歌单起个名字（留空自动命名）">
+        <button id="newPlBtn" class="mymypl-create-btn">＋ 新建</button>
+      </div>
+      ${pls.length ? `<div class="mypl-grid">${pls.map(pl => {
+        const songs = Array.isArray(pl.songs) ? pl.songs : [];
+        const coverSong = songs.find(s => s && s.cover);
+        const d = new Date(pl.ts || Date.now());
+        return `<div class="mypl-card" data-mypl-id="${esc(pl.id)}">
+          <div class="mypl-cover" data-mypl-act="open">
+            ${coverSong ? `<img src="${esc(coverSong.cover)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'">` : '<span class="mypl-ph">♪</span>'}
+            <span class="mypl-count">${songs.length} 首</span>
+            <span class="mypl-play" data-mypl-act="play">▶</span>
+          </div>
+          <div class="mypl-name" data-mypl-act="open">${esc(pl.name)}</div>
+          <div class="mypl-meta">${d.getMonth() + 1}月${d.getDate()}日 · 保存在本机</div>
+        </div>`;
+      }).join('')}</div>`
+      : `<div class="empty">${ico('list')}<div>还没有歌单，输入名字新建一个<br>再在歌曲右侧点「＋」逐首加进来</div></div>`}`;
+  }
+
+  /* ---------- 我的歌单：详情（播放全部 / 重命名 / 删除 / 移除单曲） ---------- */
+  function playlistDetailHTML(id) {
+    const pl = Store.getPlaylist(id);
+    if (!pl) { currentPlId = null; return playlistsHTML(); }
+    const songs = (Array.isArray(pl.songs) ? pl.songs : []).map(favToSong);
+    return `
+      <div class="mypl-detail-head">
+        <button class="mypl-back" id="plBackBtn">←</button>
+        <div class="mypl-detail-info">
+          <div class="mypl-detail-name" id="plDetailName">${esc(pl.name)}</div>
+          <div class="mypl-detail-sub">共 ${songs.length} 首 · 保存在本机</div>
+        </div>
+        <button class="mypl-head-btn" data-mypl-act="rename">重命名</button>
+        <button class="mypl-head-btn danger" data-mypl-act="del">删除</button>
+      </div>
+      <button class="mypl-playall" id="plPlayAll" ${songs.length ? '' : 'disabled'}>▶ 播放全部</button>
+      ${songs.length
+        ? songList(songs, s => '', { inPlaylist: true })
+        : `<div class="empty">${ico('music')}<div>歌单还是空的<br>去发现、搜索或推荐里，点歌曲右侧「＋」加进来</div></div>`}`;
   }
 
   function hash(v) { let h = 0; for (const c of String(v)) h = (h * 31 + c.charCodeAt(0)) | 0; return h; }
+
+  /* ---------- 加入歌单：底部弹窗选择器 ---------- */
+  let pendingAddSong = null;
+  function openAddToPlaylist(songId) {
+    const song = registry.get(String(songId));
+    if (!song) { showToast('歌曲信息已失效，请重新打开列表'); return; }
+    pendingAddSong = song;
+    const old = document.getElementById('plSheetMask');
+    if (old) old.remove();
+    const mask = document.createElement('div');
+    mask.className = 'addpl-sheet-mask';
+    mask.id = 'plSheetMask';
+    mask.innerHTML = `
+      <div class="addpl-sheet-panel">
+        <div class="addpl-sheet-bar"></div>
+        <div class="addpl-sheet-title">加入歌单</div>
+        <div class="addpl-sheet-song">${esc(song.title)}${song.artist ? ' · ' + esc(song.artist) : ''}</div>
+        <div class="addpl-sheet-list" id="plSheetList"></div>
+        <div class="addpl-sheet-new">
+          <input id="plSheetNewName" type="text" maxlength="40" placeholder="新建歌单名称（留空自动命名）">
+          <button id="plSheetCreate">新建并加入</button>
+        </div>
+      </div>`;
+    document.body.appendChild(mask);
+    renderPlSheetList();
+    requestAnimationFrame(() => mask.classList.add('show'));
+  }
+
+  function closePlSheet() {
+    const mask = document.getElementById('plSheetMask');
+    if (mask) { mask.classList.remove('show'); setTimeout(() => mask.remove(), 180); }
+    pendingAddSong = null;
+  }
+
+  function renderPlSheetList() {
+    const box = document.getElementById('plSheetList');
+    if (!box) return;
+    const pls = Store.getPlaylists();
+    const key = s => String((s && s.source) || '') + '|' + String((s && (s.id || (s.lx && s.lx.songmid))) || '');
+    const k = key(pendingAddSong);
+    box.innerHTML = pls.length
+      ? pls.map(pl => {
+          const inIt = (pl.songs || []).some(s => key(s) === k);
+          return `<div class="mypl-pick ${inIt ? 'in-it' : ''}" data-plpick-id="${esc(pl.id)}">
+            <div class="mymypl-pick-name">${esc(pl.name)}</div>
+            <div class="mymypl-pick-count">${(pl.songs || []).length} 首${inIt ? ' · 已加入' : ''}</div>
+          </div>`;
+        }).join('')
+      : '<div class="mymypl-pick-empty">还没有歌单，在下面输入名字新建一个</div>';
+  }
+
+  function doCreatePlAndAdd() {
+    if (!pendingAddSong) return;
+    const inp = document.getElementById('plSheetNewName');
+    const name = (inp && inp.value.trim()) || `我的歌单 ${Store.getPlaylists().length + 1}`;
+    const pl = Store.createPlaylist(name);
+    Store.addSongToPlaylist(pl.id, pendingAddSong);
+    showToast(`已新建「${name}」并加入`);
+    closePlSheet();
+    if (libraryTab === 'playlist') renderLibrary();
+  }
+
 
   /* ------------------------------------------------------------ 设置页 */
   const TEST_PLATFORMS = [['wy','网易云音乐'],['tx','QQ音乐'],['kw','酷我音乐'],['kg','酷狗音乐'],['mg','咪咕音乐']];
   function renderSettings() {
     const hasBk = MusicAPI.hasBackend() || MusicAPI.isStandalone();
+    const curTheme = currentTheme();
     $('#view-settings').innerHTML = `
       <div class="greeting"><b>设置 ⚙️</b>音源管理、播放测试与软件信息</div>
 
@@ -437,6 +588,16 @@
       </div>
 
       <div class="settings-card">
+        <h3>🎨 主题</h3>
+        <div class="theme-row">
+          ${THEMES.map(([id, name, color]) => `
+            <button class="theme-dot ${curTheme === id ? 'active' : ''}" data-theme-id="${id}">
+              <span style="background:${color}"></span><em>${name}</em>
+            </button>`).join('')}
+        </div>
+      </div>
+
+      <div class="settings-card">
         <h3>数据管理</h3>
         <div class="set-row" id="clearRow">
           <span class="set-ico">${ico('trash')}</span>
@@ -449,7 +610,7 @@
         <div class="about-logo">
           <div class="brand-mark">${ico('music')}</div>
           <b>AX Music 移动版</b>
-          <p>v1.1.9 · 单机版 · 一部手机即完整可用<br>由桌面版 AX Music v2.0.6 移植<br>by 东风敬我桂花酒 · Apache-2.0<br><br>搜索模块：洛雪 renderer 内置搜索 1:1 移植<br>音源框架：LX Music 音源脚本兼容沙箱<br><br>仅供学习交流，音乐版权归各权利人所有</p>
+          <p>v1.2.0 · 单机版 · 一部手机即完整可用<br>由桌面版 AX Music v2.0.15 移植<br>by 东风敬我桂花酒 · Apache-2.0<br><br>搜索模块：洛雪 renderer 内置搜索 1:1 移植<br>音源框架：LX Music 音源脚本兼容沙箱<br><br>仅供学习交流，音乐版权归各权利人所有</p>
         </div>
       </div>`;
     refreshSourcePanel();
@@ -810,8 +971,102 @@
       refreshSourcePanel();
     });
 
+    // 加入歌单弹窗（挂在 body 上，需单独委托）
+    document.addEventListener('click', e => {
+      const pick = e.target.closest('[data-plpick-id]');
+      if (pick) {
+        if (!pendingAddSong) return;
+        const pl = Store.getPlaylist(pick.dataset.plpickId);
+        const r = Store.addSongToPlaylist(pick.dataset.plpickId, pendingAddSong);
+        if (r.ok) { showToast(`已加入「${pl ? pl.name : '歌单'}」`); closePlSheet(); }
+        else if (r.reason === 'duplicate') { showToast('这首歌已经在歌单里了'); renderPlSheetList(); }
+        else showToast('歌单不存在，请重新选择');
+        return;
+      }
+      if (e.target.closest('#plSheetCreate')) { doCreatePlAndAdd(); return; }
+      if (e.target.id === 'plSheetMask') { closePlSheet(); return; }
+    });
+
     // 主内容区事件委托
     $('#main').addEventListener('click', async e => {
+      // 加入歌单 / 移出歌单（必须先于行播放处理，避免点按钮触发播放）
+      const addPlBtn = e.target.closest('[data-addpl-id]');
+      if (addPlBtn) { e.stopPropagation(); openAddToPlaylist(addPlBtn.dataset.addplId); return; }
+      const rmPlBtn = e.target.closest('[data-plremove-id]');
+      if (rmPlBtn) {
+        e.stopPropagation();
+        if (currentPlId && Store.removeSongFromPlaylist(currentPlId, rmPlBtn.dataset.plremoveId)) {
+          showToast('已移出歌单');
+          renderLibrary();
+        }
+        return;
+      }
+
+      // 我的歌单：卡片（打开 / 播放 / 删除）
+      const plCard = e.target.closest('[data-mypl-id]');
+      if (plCard) {
+        const id = plCard.dataset.myplId;
+        const actEl = e.target.closest('[data-mypl-act]');
+        const act = actEl ? actEl.dataset.myplAct : 'open';
+        const pl = Store.getPlaylist(id);
+        if (act === 'play') {
+          const songs = (pl && pl.songs || []).map(favToSong);
+          if (!songs.length) { showToast('歌单还是空的，先加几首歌吧'); return; }
+          playSongs(songs, 0);
+          return;
+        }
+        if (act === 'del') {
+          if (!confirm(`删除歌单「${pl ? pl.name : ''}」？歌单里的歌不会从收藏里移除`)) return;
+          Store.deletePlaylist(id);
+          if (String(currentPlId) === String(id)) currentPlId = null;
+          renderLibrary();
+          showToast('已删除歌单');
+          return;
+        }
+        currentPlId = id;
+        renderLibrary();
+        return;
+      }
+
+      // 我的歌单：新建
+      if (e.target.closest('#newPlBtn')) {
+        const inp = $('#newPlName');
+        const name = (inp && inp.value.trim()) || `我的歌单 ${Store.getPlaylists().length + 1}`;
+        const pl = Store.createPlaylist(name);
+        currentPlId = pl.id;
+        renderLibrary();
+        showToast(`已创建「${name}」，去加歌吧`);
+        return;
+      }
+      // 我的歌单：返回列表 / 详情头部操作 / 播放全部
+      if (e.target.closest('#plBackBtn')) { currentPlId = null; renderLibrary(); return; }
+      const plHeadAct = e.target.closest('[data-mypl-act]');
+      if (plHeadAct && currentPlId) {
+        const act = plHeadAct.dataset.myplAct;
+        const pl = Store.getPlaylist(currentPlId);
+        if (!pl) { currentPlId = null; renderLibrary(); return; }
+        if (act === 'rename') {
+          const next = prompt('重命名歌单', pl.name);
+          if (next && next.trim()) { Store.renamePlaylist(currentPlId, next.trim()); renderLibrary(); showToast('已重命名'); }
+          return;
+        }
+        if (act === 'del') {
+          if (!confirm(`删除歌单「${pl.name}」？`)) return;
+          Store.deletePlaylist(currentPlId);
+          currentPlId = null;
+          renderLibrary();
+          showToast('已删除歌单');
+          return;
+        }
+      }
+      if (e.target.closest('#plPlayAll')) {
+        const pl = currentPlId ? Store.getPlaylist(currentPlId) : null;
+        const songs = (pl && pl.songs || []).map(favToSong);
+        if (!songs.length) { showToast('歌单还是空的'); return; }
+        playSongs(songs, 0);
+        return;
+      }
+
       const likeBtn = e.target.closest('[data-like-id]');
       if (likeBtn) { e.stopPropagation(); toggleLike(likeBtn.dataset.likeId); return; }
       const suggest = e.target.closest('[data-suggest]');
@@ -831,6 +1086,7 @@
         const v = seg.dataset.libtab;
         if (v === 'settings') { showView('settings'); return; }
         libraryTab = v;
+        if (v !== 'playlist') currentPlId = null;   // 离开歌单详情，回来时回到列表
         renderLibrary();
         return;
       }
@@ -868,6 +1124,14 @@
       if (e.target.closest('#detailPlayAll')) {
         const d = MusicAPI.getPlaylistSongs(detailId || 'daily');
         playSongs(d, 0); return;
+      }
+
+      // 设置页 - 主题切换
+      const themeBtn = e.target.closest('[data-theme-id]');
+      if (themeBtn) {
+        const t = applyTheme(themeBtn.dataset.themeId);
+        $$('.theme-dot').forEach(b => b.classList.toggle('active', b.dataset.themeId === t));
+        return;
       }
 
       // 设置页 - 音源管理
@@ -1157,6 +1421,7 @@
   }
 
   function init() {
+    applyTheme(currentTheme(), { persist: false });   // 首屏即用记住的主题，避免闪白
     bindEvents();
     initPWA(); // 离线能力与协议无关，尽早注册
     if (!localStorage.getItem('ax_agreement_mobile_v1')) {

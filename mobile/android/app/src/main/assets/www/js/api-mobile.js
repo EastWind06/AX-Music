@@ -260,9 +260,17 @@ const MusicAPI = (() => {
   }
 
   async function backendSearch(keyword, source, limit = 30) {
-    const r = await apiGet('/api/search', { keyword, source: source === 'online' ? 'all' : source, limit }, 25000);
-    if (!r || !Array.isArray(r.songs)) return [];
-    const all = r.songs.map(mapLxSong).filter(Boolean);
+    const src = source === 'online' ? 'all' : source;
+    const r = await apiGet('/api/search', { keyword, source: src, limit }, 25000);
+    let all = (r && Array.isArray(r.songs)) ? r.songs.map(mapLxSong).filter(Boolean) : [];
+    // 搜索兜底（与桌面版 v2.0.11 一致）：指定平台 0 结果时自动跨平台重搜，
+    // 单一渠道被风控/临时失效也能出结果，避免用户看到空列表。
+    if (!all.length && src && src !== 'all') {
+      try {
+        const r2 = await apiGet('/api/search', { keyword, source: 'all', limit }, 25000);
+        all = (r2 && Array.isArray(r2.songs)) ? r2.songs.map(mapLxSong).filter(Boolean) : [];
+      } catch (_) { /* 兜底失败则保持空 */ }
+    }
     // 原唱优先：先把明显非原唱版本过滤掉；若过滤后为空则保留原结果（避免某些搜索全军覆没）
     const originals = all.filter(s => !isCoverVersion(s.title) && !isCoverVersion(s.album));
     return originals.length ? originals : all;
