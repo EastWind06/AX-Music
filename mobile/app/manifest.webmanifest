@@ -1,0 +1,39 @@
+{
+  "id": "/",
+  "name": "AX Music 移动版",
+  "short_name": "AX Music",
+  "description": "简洁好用的音乐播放器，支持个性化推荐、歌词、离线播放，可安装到手机桌面",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#f5f6f8",
+  "theme_color": "#e8604c",
+  "categories": ["music", "entertainment", "lifestyle"],
+  "icons": [
+    { "src": "icons/icon-48.png", "sizes": "48x48", "type": "image/png" },
+    { "src": "icons/icon-72.png", "sizes": "72x72", "type": "image/png" },
+    { "src": "icons/icon-96.png", "sizes": "96x96", "type": "image/png" },
+    { "src": "icons/icon-128.png", "sizes": "128x128", "type": "image/png" },
+    { "src": "icons/icon-144.png", "sizes": "144x144", "type": "image/png" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-256.png", "sizes": "256x256", "type": "image/png" },
+    { "src": "icons/icon-384.png", "sizes": "384x384", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "私人漫游", "short_name": "漫游", "description": "一键开启个性化推荐播放", "url": "./index.html?go=roam", "icons": [{ "src": "icons/icon-96.png", "sizes": "96x96" }] },
+    { "name": "搜索歌曲", "short_name": "搜索", "description": "搜索本地与在线曲库", "url": "./index.html?go=search", "icons": [{ "src": "icons/icon-96.png", "sizes": "96x96" }] },
+    { "name": "我喜欢的", "short_name": "喜欢", "description": "打开收藏列表", "url": "./index.html?go=favorite", "icons": [{ "src": "icons/icon-96.png", "sizes": "96x96" }] }
+  ],
+  "screenshots": [
+    { "src": "screenshots/screen-1.png", "sizes": "390x844", "type": "image/png", "form_factor": "narrow", "label": "发现页 · 日推与榜单" },
+    { "src": "screenshots/screen-2.png", "sizes": "390x844", "type": "image/png", "form_factor": "narrow", "label": "沉浸式播放页 · 封面取色与歌词" }
+  ],
+  "prefer_related_applications": false
+}

@@ -1,0 +1,515 @@
+[
+  {
+    "time": "2026-11-27T10:39:22.848Z",
+    "score": 77,
+    "pass": false,
+    "groups": {
+      "功能": {
+        "got": 22,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 3,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      }
+    },
+    "failures": [
+      "功能/推荐页画像 + 推荐列表: {\"active\":true,\"rows\":8,\"roam\":true,\"stats\":3}",
+      "功能/歌单详情页与返回: {\"active\":true,\"hero\":true,\"rows\":8,\"back\":true}",
+      "功能/详情页返回来源页: ",
+      "播放/点歌后音频加载并可播: {\"src\":\"\",\"paused\":true,\"ready\":0,\"err\":null,\"title\":\"未播放\"}",
+      "播放/全屏播放页封面/歌词/取色: {\"open\":false,\"title\":\"未播放\",\"lyrics\":0,\"cover\":true,\"bg\":\"\"}",
+      "播放/切歌与换歌跟随: 未播放 → 未播放",
+      "播放/播放队列抽屉: {\"open\":true,\"rows\":0}",
+      "播放/收藏写入本地存储: 0 首"
+    ],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-27T10:42:57.023Z",
+    "score": 100,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      }
+    },
+    "failures": [],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-27T10:46:01.388Z",
+    "score": 100,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      }
+    },
+    "failures": [],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-27T10:48:03.367Z",
+    "score": 94,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 14,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      }
+    },
+    "failures": [
+      "播放/点歌后音频真实解码可播: {\"src\":\"https://www.soundhelix.com/examples/mp3/SoundHelix-Song-5.mp3\",\"paused\":false,\"ready\":0,\"dur\":0,\"err\":null,\"title\":\"追梦之路\"}"
+    ],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-27T10:48:48.522Z",
+    "score": 100,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      }
+    },
+    "failures": [],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-27T10:50:55.321Z",
+    "score": 100,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      }
+    },
+    "failures": [],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-27T10:52:20.559Z",
+    "score": 100,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      }
+    },
+    "failures": [],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-27T10:55:12.479Z",
+    "score": 100,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      }
+    },
+    "failures": [],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-27T11:26:27.852Z",
+    "score": 96,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 27,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 8,
+        "total": 10
+      }
+    },
+    "failures": [
+      "功能/设置页全部配置项: {\"active\":true,\"ep\":false,\"install\":true,\"health\":true,\"clear\":true,\"about\":true}",
+      "质量/同源资源无 404: 404 health | 404 health | 404 health"
+    ],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": [
+      "404 health",
+      "404 health",
+      "404 health"
+    ]
+  },
+  {
+    "time": "2026-11-27T11:27:20.295Z",
+    "score": 98,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 8,
+        "total": 10
+      }
+    },
+    "failures": [
+      "质量/同源资源无 404: 404 charts | 404 suggest?keyword=%E5%8F%A4%E9%A3%8E | 404 search?keyword=%E5%8F%A4%E9%A3%8E&source=all&limit=30 | 404 search?keyword=%E5%8F%A4%E9%A3%8E&source=all&limit=30 | 404 charts"
+    ],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": [
+      "404 charts",
+      "404 suggest?keyword=%E5%8F%A4%E9%A3%8E",
+      "404 search?keyword=%E5%8F%A4%E9%A3%8E&source=all&limit=30",
+      "404 search?keyword=%E5%8F%A4%E9%A3%8E&source=all&limit=30",
+      "404 charts",
+      "404 charts",
+      "404 charts",
+      "404 charts",
+      "404 charts"
+    ]
+  },
+  {
+    "time": "2026-11-27T11:27:49.713Z",
+    "score": 100,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      }
+    },
+    "failures": [],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-27T11:34:49.425Z",
+    "score": 100,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      },
+      "在线": {
+        "got": 13,
+        "total": 13
+      }
+    },
+    "failures": [],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-27T14:25:00.750Z",
+    "score": 100,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      },
+      "在线": {
+        "got": 15,
+        "total": 15
+      }
+    },
+    "failures": [],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-27T14:31:07.597Z",
+    "score": 97,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 26,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      },
+      "在线": {
+        "got": 15,
+        "total": 15
+      }
+    },
+    "failures": [
+      "功能/搜索联想词下拉: {\"hidden\":true,\"items\":0}"
+    ],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-27T14:31:56.002Z",
+    "score": 100,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      },
+      "在线": {
+        "got": 15,
+        "total": 15
+      }
+    },
+    "failures": [],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  }
+]

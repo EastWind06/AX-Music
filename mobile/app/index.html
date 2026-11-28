@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+  <meta name="theme-color" content="#e8604c">
+  <meta name="description" content="AX Music 移动版 - 简洁好用的音乐播放器，支持个性化推荐、离线播放与安装到手机桌面">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="AX Music">
+  <meta name="format-detection" content="telephone=no">
+  <title>AX Music · 移动版</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="any" href="icons/favicon.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/mobile.css">
+</head>
+<body>
+
+<!-- ============ 图标符号库 ============ -->
+<svg id="iconDefs" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+  <symbol id="i-discover" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm-5.7-3.3 5.5-1.6 1.6-5.5-5.5 1.6z"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6L12 2z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path fill="currentColor" d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-3.34 0-10 1.67-10 5v3h20v-3c0-3.33-6.66-5-10-5z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path fill="currentColor" d="M6 19h4V5H6zm8-14v14h4V5z"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path fill="currentColor" d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path fill="currentColor" d="M16 6h2v12h-2zM6 18l8.5-6L6 6v12z"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35zm0-16.9C10.87 4.45 9 5.86 9 8.5c0 2.15 1.86 4.2 4.66 6.86l-.66.6-.66-.6C9.86 12.7 8 10.65 8 8.5 8 5.14 10.5 3 12 4.45z"/></symbol>
+  <symbol id="i-heart-fill" viewBox="0 0 24 24"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path fill="currentColor" d="M3 6h18v2H3zm0 5h18v2H3zm0 5h12v2H3zm14 0v6l5-3-5-3z"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path fill="currentColor" d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></symbol>
+  <symbol id="i-repeat-one" viewBox="0 0 24 24"><path fill="currentColor" d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-7v6h-1V9h-1v6h-1V9h-1.5v-.5A1.5 1.5 0 0 1 9 7h1.5v1H13z"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path fill="currentColor" d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path fill="currentColor" d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></symbol>
+  <symbol id="i-fire" viewBox="0 0 24 24"><path fill="currentColor" d="M13.5 1.5s.5 3-1.5 5.5c-2 2.5-4 4-4 7.5a5.5 5.5 0 0 0 11 0c0-2-1-4-2.5-5.5.5 2-.5 3-1.5 3.5.5-3-1.5-6-1.5-10.5zM12 20a3 3 0 0 1-3-3c0-1.5 1-2.5 2-3.5 0 1.5 1 2 1.5 2.5.5-.5 1-1 1-2 1 1 1.5 2 1.5 3a3 3 0 0 1-3 3z"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></symbol>
+  <symbol id="i-install" viewBox="0 0 24 24"><path fill="currentColor" d="M19 9h-4V3H9v6H5l7 7 7-7zm-6 8H7v2h6v-2zm4 0h-2v2h2v-2z"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path fill="currentColor" d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></symbol>
+  <symbol id="i-album" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 14.5a4.5 4.5 0 1 1 4.5-4.5 4.5 4.5 0 0 1-4.5 4.5zm0-7a2.5 2.5 0 1 0 2.5 2.5 2.5 2.5 0 0 0-2.5-2.5z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></symbol>
+  <symbol id="i-wifi-off" viewBox="0 0 24 24"><path fill="currentColor" d="M2.81 2.81L1.39 4.22l2.69 2.69A15.9 15.9 0 0 0 1 9l2 2a12.9 12.9 0 0 1 3.4-2.2l2.2 2.2A9.9 9.9 0 0 0 5 13l2 2a6.9 6.9 0 0 1 2.5-1.4l2.1 2.1A3.9 3.9 0 0 0 11 17l2 2c.6-.2 1.2-.5 1.8-.8l2.98 2.98 1.41-1.41L2.81 2.81zM12 21l2-2a6.9 6.9 0 0 0-4.9-4.9L7 16.2A9.9 9.9 0 0 1 12 19zm11-12l-2-2a12.9 12.9 0 0 0-9.5-2.9l2.1 2.1A9.9 9.9 0 0 1 21 11z"/></symbol>
+  <symbol id="i-lyric" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v2H4zm0 4h11v2H4zm0 4h16v2H4zm0 4h9v2H4zm13-1v5l4-2.5-4-2.5z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path fill="currentColor" d="M6 10a2 2 0 1 0 2 2 2 2 0 0 0-2-2zm12 0a2 2 0 1 0 2 2 2 2 0 0 0-2-2zm-6 0a2 2 0 1 0 2 2 2 2 0 0 0-2-2z"/></symbol>
+</svg>
+
+<!-- ============ 启动屏 ============ -->
+<div id="splash" class="splash">
+  <div class="splash-logo"><svg viewBox="0 0 24 24"><use href="#i-music"/></svg></div>
+  <div class="splash-name">AX Music</div>
+  <div class="splash-sub">听见你的喜好</div>
+</div>
+
+<!-- ============ 首启用户协议 ============ -->
+<div id="agreement" class="overlay agreement" hidden>
+  <div class="agreement-card">
+    <div class="agreement-head">
+      <div class="agreement-logo"><svg viewBox="0 0 24 24"><use href="#i-music"/></svg></div>
+      <h2>用户协议与隐私说明</h2>
+      <p>AX Music 移动版 · 使用前请阅读</p>
+    </div>
+    <div class="agreement-body">
+      <p>本项目基于 <b>Apache License 2.0</b> 发行，仅供学习交流使用，请勿用于商业用途。</p>
+      <h4>一、数据来源</h4>
+      <p>1.1 应用内置演示曲库（含本地离线音轨）用于离线展示与播放；在线数据由使用者自行配置的音乐 API 服务提供，应用不对数据的合法性、准确性负责。</p>
+      <p>1.2 应用不内置任何第三方音源脚本，也不内置任何受版权保护的音乐文件。</p>
+      <h4>二、隐私说明</h4>
+      <p>2.1 应用不会收集或上传任何用户数据。收藏、播放记录、听歌偏好、在线服务地址等均仅保存在本机浏览器 / 应用本地存储中，可在「设置」中一键清除。</p>
+      <p>2.2 安装为 PWA 后，应用图标与离线缓存由系统管理，卸载即可完全移除。</p>
+      <h4>三、免责声明</h4>
+      <p>音乐版权归各权利人所有，请支持正版。使用本应用产生的行为与风险由使用者自行承担。</p>
+      <p class="agreement-author">by 东风敬我桂花酒 · v1.0.0 mobile</p>
+    </div>
+    <div class="agreement-actions">
+      <button id="agreementRefuse" class="btn-ghost">拒绝</button>
+      <button id="agreementAccept" class="btn-primary">同意并继续</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 应用主体 ============ -->
+<div id="app">
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span class="brand-mark"><svg viewBox="0 0 24 24"><use href="#i-music"/></svg></span>
+      <span class="brand-text">AX Music</span>
+      <span class="brand-badge">移动版</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="topSearch" class="top-icon" title="搜索" aria-label="搜索"><svg viewBox="0 0 24 24"><use href="#i-search"/></svg></button>
+      <button id="topInstall" class="top-icon" title="安装到桌面" aria-label="安装到桌面" hidden><svg viewBox="0 0 24 24"><use href="#i-install"/></svg></button>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+    <div class="side-nav">
+      <button class="side-item active" data-view="discover"><svg viewBox="0 0 24 24"><use href="#i-discover"/></svg><span>发现</span></button>
+      <button class="side-item" data-view="recommend"><svg viewBox="0 0 24 24"><use href="#i-sparkle"/></svg><span>推荐</span></button>
+      <button class="side-item" data-view="search"><svg viewBox="0 0 24 24"><use href="#i-search"/></svg><span>搜索</span></button>
+      <button class="side-item" data-view="library"><svg viewBox="0 0 24 24"><use href="#i-user"/></svg><span>我的</span></button>
+    </div>
+    <div class="side-foot">
+      <div class="side-status"><span class="status-dot" id="netDot"></span><span id="netText">离线曲库就绪</span></div>
+      <button class="side-item" data-view="settings"><svg viewBox="0 0 24 24"><use href="#i-settings"/></svg><span>设置</span></button>
+    </div>
+  </aside>
+
+  <main id="main">
+    <section id="view-discover" class="view active"></section>
+    <section id="view-recommend" class="view"></section>
+    <section id="view-search" class="view"></section>
+    <section id="view-library" class="view"></section>
+    <section id="view-settings" class="view"></section>
+    <section id="view-detail" class="view"></section>
+  </main>
+
+  <aside class="rightpanel" id="rightPanel">
+    <div class="rp-title">正在播放</div>
+    <div class="rp-cover" id="rpCover"></div>
+    <div class="rp-name" id="rpTitle">未播放</div>
+    <div class="rp-artist" id="rpArtist">选一首歌开始吧</div>
+    <div class="rp-lyric" id="rpLyric">歌词会在这里显示</div>
+    <div class="rp-queue-title">播放队列 <span id="rpQueueCount">0</span></div>
+    <div class="rp-queue" id="rpQueue"></div>
+  </aside>
+
+  <!-- 迷你播放条 -->
+  <div id="miniPlayer" class="mini-player" role="button" tabindex="0" aria-label="打开播放页">
+    <div class="mini-cover" id="miniCover"><svg viewBox="0 0 24 24"><use href="#i-music"/></svg></div>
+    <div class="mini-info">
+      <div class="mini-title" id="miniTitle">未播放</div>
+      <div class="mini-artist" id="miniArtist">AX Music</div>
+    </div>
+    <button id="miniLike" class="mini-btn" aria-label="喜欢"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg></button>
+    <button id="miniPlay" class="mini-btn mini-play" aria-label="播放/暂停"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg></button>
+    <button id="miniNext" class="mini-btn" aria-label="下一首"><svg viewBox="0 0 24 24"><use href="#i-next"/></svg></button>
+    <div class="mini-progress"><div id="miniProgressFill"></div></div>
+  </div>
+
+  <!-- 底部 TabBar -->
+  <nav class="tabbar" id="tabbar" aria-label="主导航">
+    <button class="tab active" data-view="discover"><svg viewBox="0 0 24 24"><use href="#i-discover"/></svg><span>发现</span></button>
+    <button class="tab" data-view="recommend"><svg viewBox="0 0 24 24"><use href="#i-sparkle"/></svg><span>推荐</span></button>
+    <button class="tab" data-view="search"><svg viewBox="0 0 24 24"><use href="#i-search"/></svg><span>搜索</span></button>
+    <button class="tab" data-view="library"><svg viewBox="0 0 24 24"><use href="#i-user"/></svg><span>我的</span></button>
+  </nav>
+</div>
+
+<!-- ============ 全屏播放页 ============ -->
+<section id="nowPlaying" class="now-playing" aria-label="播放页">
+  <div class="np-bg" id="npBg"></div>
+  <div class="np-inner">
+    <div class="np-top">
+      <button id="npDown" class="np-icon" aria-label="收起"><svg viewBox="0 0 24 24"><use href="#i-down"/></svg></button>
+      <div class="np-top-label"><span>正在播放</span><small id="npFrom">AX Music</small></div>
+      <button id="npMore" class="np-icon" aria-label="更多"><svg viewBox="0 0 24 24"><use href="#i-more"/></svg></button>
+    </div>
+
+    <!-- 左右两页翻页区（对标 QQ 音乐手机版）：左页封面+歌名，右页歌词 -->
+    <div class="np-stage" id="npStage">
+      <div class="np-pages" id="npPages">
+        <section class="np-page np-page-cover">
+          <div class="np-art" id="npArt">
+            <img id="npCover" alt="专辑封面" src="icons/icon-192.png">
+          </div>
+          <div class="np-meta">
+            <div>
+              <div class="np-title" id="npTitle">未播放</div>
+              <div class="np-artist" id="npArtist">选一首歌开始吧</div>
+            </div>
+            <button id="npLike" class="np-like" aria-label="喜欢"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg></button>
+          </div>
+        </section>
+        <section class="np-page np-page-lyric">
+          <div class="np-lyric" id="npLyric"><div class="lyric-empty">暂无歌词 · 左滑查看</div></div>
+        </section>
+      </div>
+      <div class="np-dots" id="npDots"><i class="on"></i><i></i></div>
+    </div>
+
+    <div class="np-progress">
+      <input type="range" id="npSeek" min="0" max="100" value="0" step="0.1" aria-label="播放进度">
+      <div class="np-times"><span id="npCur">00:00</span><span id="npTotal">00:00</span></div>
+    </div>
+
+    <div class="np-controls">
+      <button id="npMode" class="np-ctrl" aria-label="播放模式"><svg viewBox="0 0 24 24"><use href="#i-repeat"/></svg></button>
+      <button id="npPrev" class="np-ctrl" aria-label="上一首"><svg viewBox="0 0 24 24"><use href="#i-prev"/></svg></button>
+      <button id="npPlay" class="np-play" aria-label="播放/暂停"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg></button>
+      <button id="npNext" class="np-ctrl" aria-label="下一首"><svg viewBox="0 0 24 24"><use href="#i-next"/></svg></button>
+      <button id="npQueue" class="np-ctrl" aria-label="播放列表"><svg viewBox="0 0 24 24"><use href="#i-list"/></svg></button>
+    </div>
+
+    <div class="np-hint">左右滑动切换封面 / 歌词 · 下滑收起播放页</div>
+  </div>
+</section>
+
+<!-- ============ 播放队列抽屉 ============ -->
+<div id="queueSheet" class="sheet" hidden>
+  <div class="sheet-mask" id="sheetMask"></div>
+  <div class="sheet-card">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><h3>播放队列 <span id="queueCount">(0)</span></h3><button id="sheetClose" class="np-icon" aria-label="关闭"><svg viewBox="0 0 24 24"><use href="#i-close"/></svg></button></div>
+    <div class="sheet-body" id="queueList"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="installBanner" class="install-banner" hidden>
+  <div class="ib-icon"><svg viewBox="0 0 24 24"><use href="#i-install"/></svg></div>
+  <div class="ib-text"><b>安装 AX Music</b><span>添加到手机桌面，全屏离线使用</span></div>
+  <button id="ibInstall" class="ib-btn">安装</button>
+  <button id="ibClose" class="ib-x" aria-label="关闭">✕</button>
+</div>
+
+<audio id="audio" preload="metadata" playsinline></audio>
+
+<script src="js/demo-library.js"></script>
+<script src="js/recommend.js"></script>
+<script src="js/store.js"></script>
+<!-- 单机引擎（APK 内无需电脑服务；由 MainActivity/测试工具注入 window.AXNet 后自动激活） -->
+<script src="js/standalone/ax-buffer.js"></script>
+<script src="js/standalone/ax-crypto.js"></script>
+<script src="js/standalone/ax-net.js"></script>
+<script src="js/standalone/ax-sources.js"></script>
+<script src="js/standalone/ax-runtime.js"></script>
+<script src="js/api-mobile.js"></script>
+<script src="js/player.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

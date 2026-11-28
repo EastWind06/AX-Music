@@ -1,0 +1,260 @@
+/**
+ * Player - 音频播放控制器
+ * 负责：播放/暂停、切歌、进度、音量、播放模式、行为埋点
+ */
+const Player = (() => {
+  const audio = document.getElementById('audio');
+  let queue = [];        // 播放队列 [{song, url}]
+  let current = 0;
+  let mode = 'loop';     // loop | single | shuffle | smart
+  let onUpdate = () => {};
+  let onSongChange = () => {};
+  let playStartTime = 0;
+  let countedComplete = false;
+  let skipTriggeredByUser = false;
+  let loadFailCount = 0;   // 连续加载失败次数（防止死循环）
+  let loadToken = 0;       // 区分每次加载，避免上一首的错误事件误触发
+  let lastPosition = 0;    // 最近播放进度（退出后恢复）
+  let pendingSeek = 0;     // 启动恢复时待跳转的进度
+
+  audio.volume = 0.7;
+
+  function fmtTime(sec) {
+    if (!isFinite(sec) || sec < 0) sec = 0;
+    const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function currentSong() { return queue[current] ? queue[current].song : null; }
+
+  function setQueue(songs, startIndex = 0, urls = null) {
+    queue = songs.map((song, i) => ({ song, url: urls ? urls[song.id] : null }));
+    current = Math.max(0, Math.min(startIndex, queue.length - 1));
+    loadCurrent();
+    onUpdate({});
+  }
+
+  function addToQueue(songs) {
+    songs.forEach(s => {
+      if (!queue.some(q => String(q.song.id) === String(s.id))) queue.push({ song: s, url: null });
+    });
+    onUpdate({});
+  }
+
+  async function loadCurrent(autoPlay = true) {
+    const item = queue[current];
+    if (!item) return;
+    const token = ++loadToken;
+    countedComplete = false;
+    skipTriggeredByUser = false;
+    lastPosition = 0;
+    // 立即停掉上一首，避免取新链接期间继续播旧歌；通知 UI 进入加载状态
+    audio.pause();
+    onUpdate({ playing: false, loading: true });
+    onSongChange(item.song, current);
+
+    // 记录播放行为
+    Store.recordEvent('play', item.song, { from: 'player' });
+
+    // 获取播放链接
+    if (!item.url) {
+      try { item.url = await MusicAPI.getSongUrl(item.song.id, item.song); }
+      catch (e) { item.url = null; }
+    }
+    if (token !== loadToken) return; // 用户已切歌，丢弃这次过期结果
+
+    // 与洛雪行为一致：没有音源就提示，不替换歌曲、不自动切歌
+    if (!item.url) {
+      showNoSource();
+      return;
+    }
+
+    clearTimeout(audio._validityTimer);
+    if (audio._errorHandler) audio.removeEventListener('error', audio._errorHandler);
+    const url = item.url;
+    audio._errorHandler = () => {
+      if (token !== loadToken || audio.currentSrc !== url) return;
+      handleLoadFailure(url);
+    };
+    audio.addEventListener('error', audio._errorHandler);
+    onUpdate({ loading: false });
+    audio.src = url;
+    audio.load();
+    // 启动恢复：跳回上次听到的位置
+    if (pendingSeek > 0) {
+      const ps = pendingSeek;
+      pendingSeek = 0;
+      audio.addEventListener('loadedmetadata', () => {
+        try { if (isFinite(audio.duration) && ps < audio.duration - 2) audio.currentTime = ps; } catch (e) {}
+      }, { once: true });
+    }
+    if (autoPlay) {
+      try { await audio.play(); } catch (e) { /* 自动播放被阻止 */ }
+    }
+    playStartTime = Date.now();
+    // 无效在线链接检测：8秒后仍无有效时长且暂停，则提示暂无音源
+    if (item.song && item.song.online && !item.song.demo) {
+      audio._validityTimer = setTimeout(() => {
+        if (token !== loadToken) return;
+        if (audio.paused && (!audio.duration || audio.duration < 0.1)) handleLoadFailure(url);
+      }, 8000);
+    }
+  }
+
+  function play() {
+    if (!queue.length) return;
+    if (!audio.src) { loadCurrent(true); return; }
+    audio.play().catch(() => {});
+  }
+
+  function pause() { audio.pause(); }
+
+  function toggle() {
+    if (audio.paused) play(); else pause();
+  }
+
+  function next(userTriggered = true) {
+    if (!queue.length) return;
+    if (userTriggered) {
+      const dur = audio.duration || 0;
+      const played = audio.currentTime || 0;
+      if (dur > 0 && played < dur * 0.75) {
+        Store.recordEvent('skip', currentSong(), { playedSec: played, duration: dur });
+      }
+    }
+    if (mode === 'single' && userTriggered) {
+      audio.currentTime = 0; audio.play(); return;
+    }
+    if (mode === 'shuffle') {
+      current = Math.floor(Math.random() * queue.length);
+    } else {
+      current = (current + 1) % queue.length;
+    }
+    loadCurrent(true);
+  }
+
+  function prev() {
+    if (!queue.length) return;
+    if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+    current = (current - 1 + queue.length) % queue.length;
+    loadCurrent(true);
+  }
+
+  function playAt(index) {
+    if (index < 0 || index >= queue.length) return;
+    if (index === current) { toggle(); return; }
+    current = index;
+    loadCurrent(true);
+  }
+
+  function seek(percent) {
+    if (audio.duration) audio.currentTime = (percent / 100) * audio.duration;
+  }
+
+  function setVolume(v) { audio.volume = v / 100; }
+  function setMode(m) { mode = m; return mode; }
+  function getMode() { return mode; }
+  function getQueue() { return queue; }
+  function getCurrentIndex() { return current; }
+  function getAudio() { return audio; }
+
+  /** 启动恢复：不取链接不自动播放，只摆好队列/当前歌/模式/进度，UI 立即显示上次听的歌 */
+  function restore(songs, index, position, m) {
+    if (!Array.isArray(songs) || !songs.length) return;
+    queue = songs.filter(Boolean).map(s => ({ song: s, url: null }));
+    if (!queue.length) return;
+    current = Math.max(0, Math.min(index || 0, queue.length - 1));
+    if (m) mode = m;
+    pendingSeek = position || 0;
+    lastPosition = 0;
+    onUpdate({});
+    onSongChange(queue[current].song, current);
+  }
+
+  /** 当前状态快照（用于持久化会话） */
+  function getState() {
+    return {
+      songs: queue.map(q => q.song),
+      index: current,
+      mode,
+      position: lastPosition || 0
+    };
+  }
+
+  /** 与洛雪一致：音源无效只提示，不强行切歌、不替换成演示曲 */
+  function showNoSource() {
+    loadToken++;
+    clearTimeout(audio._validityTimer);
+    if (audio._errorHandler) {
+      audio.removeEventListener('error', audio._errorHandler);
+      audio._errorHandler = null;
+    }
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    if (typeof showToast === 'function') showToast('该歌曲暂无音源');
+    onUpdate({ playing: false, loading: false });
+  }
+
+  function handleLoadFailure(url) {
+    if (!queue[current] || queue[current].url !== url) return;
+    // 移动端增强：在线音轨加载失败 → 回落到内置离线音轨（仅尝试一次，避免死循环）
+    const song = queue[current].song;
+    const fallback = MusicAPI.getFallbackUrl ? MusicAPI.getFallbackUrl(song, url) : null;
+    if (fallback && fallback !== url && !queue[current]._fallbackTried) {
+      queue[current]._fallbackTried = true;
+      queue[current].url = fallback;
+      clearTimeout(audio._validityTimer);
+      // 重新绑定错误监听，让离线音轨若仍失败可正确提示
+      if (audio._errorHandler) audio.removeEventListener('error', audio._errorHandler);
+      const fbToken = loadToken;
+      audio._errorHandler = () => {
+        if (fbToken !== loadToken || audio.currentSrc !== fallback) return;
+        showNoSource();
+      };
+      audio.addEventListener('error', audio._errorHandler);
+      audio.src = fallback;
+      audio.load();
+      audio.play().catch(() => {});
+      if (typeof showToast === 'function') showToast('已切换离线演示音轨');
+      return;
+    }
+    queue[current].url = null;
+    if (MusicAPI.invalidateSongUrl) MusicAPI.invalidateSongUrl(song);
+    showNoSource();
+  }
+
+  // 音频事件（error 在 loadCurrent 中按 src 绑定，避免旧错误误触发）
+
+  audio.addEventListener('timeupdate', () => {
+    lastPosition = audio.currentTime || 0;
+    const pct = audio.duration ? (audio.currentTime / audio.duration) * 100 : 0;
+    onUpdate({
+      currentTime: fmtTime(audio.currentTime),
+      totalTime: fmtTime(audio.duration),
+      progress: pct,
+      playing: !audio.paused
+    });
+  });
+
+  audio.addEventListener('ended', () => {
+    if (!countedComplete) {
+      Store.recordEvent('complete', currentSong(), { playedSec: audio.duration });
+      countedComplete = true;
+    }
+    next(false);
+  });
+
+  audio.addEventListener('play', () => { loadFailCount = 0; onUpdate({ playing: true, loading: false }); });
+  audio.addEventListener('pause', () => onUpdate({ playing: false }));
+
+  function setCallbacks(update, songChange) {
+    onUpdate = update; onSongChange = songChange;
+  }
+
+  return {
+    setQueue, addToQueue, play, pause, toggle, next, prev, playAt,
+    seek, setVolume, setMode, getMode, getQueue, getCurrentIndex,
+    currentSong, getAudio, setCallbacks, fmtTime, restore, getState
+  };
+})();

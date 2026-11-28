@@ -1,0 +1,15 @@
+# 本地构建工具与缓存（不上传）
+build-tools/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+
+# 通用忽略
+*.iml
+.DS_Store
+node_modules/
+__pycache__/
+*.pyc
+*.log
