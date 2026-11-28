@@ -149,12 +149,17 @@ const MusicAPI = (() => {
       creator: (p.creator && p.creator.nickname) || ''
     });
     let list = [];
-    try {
-      const res = await call('/top/playlist', { limit, offset, order: 'hot', cat: '全部' });
-      if (res.code === 200 && res.playlists && res.playlists.length) {
-        list = res.playlists.map(mapPl).filter(p => p.id && p.name);
-      }
-    } catch (e) { /* 回落精品歌单 */ }
+    // 主接口带重试：刚启动时接口可能未就绪，直接回落会丢失 offset 随机性
+    // （精品歌单回落接口不支持翻页，导致每次打开软件都是同一页）
+    for (let attempt = 0; attempt < 2 && !list.length; attempt++) {
+      if (attempt) await new Promise(r => setTimeout(r, 2500));
+      try {
+        const res = await call('/top/playlist', { limit, offset, order: 'hot', cat: '全部' });
+        if (res.code === 200 && res.playlists && res.playlists.length) {
+          list = res.playlists.map(mapPl).filter(p => p.id && p.name);
+        }
+      } catch (e) { /* 回落精品歌单 */ }
+    }
     if (!list.length) {
       try {
         const res = await call('/top/playlist/highquality', { limit, cat: '全部' });
