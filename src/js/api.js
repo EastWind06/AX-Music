@@ -443,23 +443,23 @@ const MusicAPI = (() => {
     return aliases;
   }
 
-  /** 在网易云找到这首歌的 ID：本就是网易云歌直接用；
+  /** 在网易云找到这首歌的候选 ID 列表（最多 3 个）：本就是网易云歌直接用；
    *  否则走网易云官方搜索接口（LX 音源的 wy 平台搜索部分脚本不可用），
    *  匹配规则：歌名完全一致 + 无翻唱词 + 歌手名/别名命中 */
-  async function findWySongId(song) {
-    if (!song) return null;
+  async function findWySongCandidates(song) {
+    if (!song) return [];
     const key = String(song.title || '') + '|' + String(song.artist || '');
     if (wyIdCache.has(key)) return wyIdCache.get(key);
-    let id = null;
+    let ids = [];
     try {
       if (String(song.source || '') === 'wy' && /^\d+$/.test(String(song.id))) {
-        id = String(song.id);
+        ids = [String(song.id)];
       } else {
         const res = await call('/search', { keywords: song.title + ' ' + (song.artist || ''), limit: 12, type: 1 });
         if (res.code === 200 && res.result && Array.isArray(res.result.songs)) {
           const tN = normStr(song.title);
           const artists = String(song.artist || '').split(/[,、/&]/).map(normStr).filter(Boolean);
-          let best = null;
+          const matched = [];
           for (const s of res.result.songs) {
             const sN = normStr(s.name);
             if (!sN || sN !== tN) continue; // 歌名必须完全一致，避免同名的现场/翻唱版本
@@ -479,41 +479,88 @@ const MusicAPI = (() => {
               }
             }
             if (!hit) continue;
-            if (!best || (s.duration || 0) > (best.duration || 0)) {
-              best = { id: String(s.id), duration: s.duration || 0 };
-            }
+            matched.push(String(s.id));
+            if (matched.length >= 3) break;
           }
-          if (best) id = best.id;
+          ids = matched;
         }
       }
     } catch (e) { /* 定位失败 */ }
-    if (id) wyIdCache.set(key, id);
-    return id;
+    if (ids.length) wyIdCache.set(key, ids);
+    return ids;
   }
 
-  /** 网易云歌曲评论：热评 + 最新（有对应的网易云歌曲才有评论） */
-  async function getComments(song, limit = 20) {
-    const id = await findWySongId(song);
-    if (!id) return { found: false, hot: [], comments: [], total: 0 };
+  /** 兼容旧调用：返回最佳候选 ID */
+  async function findWySongId(song) {
+    const ids = await findWySongCandidates(song);
+    return ids.length ? ids[0] : null;
+  }
+
+  /** 网易云歌曲评论：支持排序（hot=热门 / new=最新）与分页；
+   *  返回 { found, hot, comments, total, hasMore, nextCursor }
+   *  兼容旧签名 getComments(song, limit) */
+  async function getComments(song, opts = {}) {
+    const o = typeof opts === 'number' ? { limit: opts } : (opts || {});
+    const limit = o.limit || 20;
+    const pageNo = o.pageNo || 1;
+    const sort = o.sort === 'new' ? 'new' : 'hot';
+    const cursor = o.cursor || 0;
+    // 候选版本并行探测评论线程，选最活跃的（避免定位到云盘翻唱等小线程导致评论寥寥无几）
+    const candidates = await findWySongCandidates(song);
+    if (!candidates.length) return { found: false, hot: [], comments: [], total: 0, hasMore: false };
+    let id = candidates[0];
+    if (candidates.length > 1) {
+      const probe = await Promise.all(candidates.map(async (cid) => {
+        try {
+          const res = await call('/comment/new', { id: cid, type: 0, pageNo: 1, pageSize: 1, sortType: 2, timestamp: Date.now() });
+          return { id: cid, total: (res.data && res.data.totalCount) || 0 };
+        } catch (e) { return { id: cid, total: 0 }; }
+      }));
+      probe.sort((a, b) => b.total - a.total);
+      if (probe[0].total > 0) id = probe[0].id;
+    }
+    const mapC = c => ({
+      user: (c.user && c.user.nickname) || '匿名',
+      avatar: (c.user && c.user.avatarUrl) || '',
+      content: c.content || '',
+      liked: c.likedCount || 0,
+      time: c.time ? new Date(c.time).toLocaleDateString('zh-CN') : '',
+      _t: c.time || 0   // 「最新」排序翻页需要的游标
+    });
+    // 新接口：支持排序 + 翻页（sortType 2=热门 3=时间；时间排序翻页用 cursor）
     try {
-      const res = await call('/comment/music', { id, limit, offset: 0, timestamp: Date.now() });
-      if (res.code === 200) {
-        const mapC = c => ({
-          user: (c.user && c.user.nickname) || '匿名',
-          avatar: (c.user && c.user.avatarUrl) || '',
-          content: c.content || '',
-          liked: c.likedCount || 0,
-          time: c.time ? new Date(c.time).toLocaleDateString('zh-CN') : ''
-        });
+      const params = { id, type: 0, pageNo, pageSize: limit, sortType: sort === 'new' ? 3 : 2, timestamp: Date.now() };
+      if (sort === 'new' && cursor) params.cursor = cursor;
+      const res = await call('/comment/new', params);
+      if (res.code === 200 && res.data) {
+        const d = res.data;
+        const list = (d.comments || []).map(mapC);
+        const hot = (sort === 'hot' && pageNo === 1 && d.hotComments ? d.hotComments : []).map(mapC);
         return {
           found: true,
-          hot: (res.hotComments || []).map(mapC).slice(0, 10),
-          comments: (res.comments || []).map(mapC),
-          total: res.total || 0
+          hot,
+          comments: list,
+          total: d.totalCount || 0,
+          hasMore: !!d.hasMore && list.length > 0,
+          nextCursor: list.length ? list[list.length - 1]._t : cursor
         };
       }
-    } catch (e) { /* 回落 */ }
-    return { found: false, hot: [], comments: [], total: 0 };
+    } catch (e) { /* 回落旧接口 */ }
+    // 旧接口兜底（无翻页，一次性返回）
+    try {
+      const res = await call('/comment/music', { id, limit, offset: Math.max(0, (pageNo - 1) * limit), timestamp: Date.now() });
+      if (res.code === 200) {
+        return {
+          found: true,
+          hot: (pageNo === 1 && sort === 'hot' ? (res.hotComments || []) : []).map(mapC).slice(0, 10),
+          comments: (res.comments || []).map(mapC),
+          total: res.total || 0,
+          hasMore: (res.comments || []).length >= limit,
+          nextCursor: 0
+        };
+      }
+    } catch (e) { /* 放弃 */ }
+    return { found: false, hot: [], comments: [], total: 0, hasMore: false };
   }
 
   /** 分享文案：能定位到网易云就带链接，否则纯文字 */
