@@ -539,6 +539,36 @@ body.immersive .song-cover-btn { background: linear-gradient(135deg, rgba(255,25
 }
 .detail-lyric-body .lyric-line.active { color: #4ade80; font-size: 19px; font-weight: 600; background: rgba(255,255,255,.06); }
 .detail-lyric-body .no-lyric { color: #9d928c; font-size: 14px; padding: 20px 10px; }
+
+/* 详情页 歌词/评论 Tab + 评论区 */
+.detail-tabs { display: flex; align-items: center; gap: 18px; margin: 6px 0 16px 4px; }
+.detail-tab {
+  background: none; border: none; cursor: pointer; padding: 4px 2px;
+  font-size: 13px; letter-spacing: 2px; color: #a89d97; border-bottom: 2px solid transparent;
+  transition: color .15s, border-color .15s;
+}
+.detail-tab:hover { color: #eee5df; }
+.detail-tab.active { color: #fff; border-bottom-color: var(--primary); font-weight: 600; }
+.detail-tab #cmtCount { font-size: 11px; color: #a89d97; margin-left: 4px; letter-spacing: 0; }
+.detail-cmt-body { max-height: 56vh; overflow-y: auto; padding: 10px 8px 40px; }
+.detail-cmt-body::-webkit-scrollbar { width: 4px; }
+.detail-cmt-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,.2); border-radius: 2px; }
+.cmt-section-title { font-size: 12px; color: #a89d97; margin: 14px 0 8px; letter-spacing: 1px; }
+.cmt-section-title:first-child { margin-top: 0; }
+.cmt-item { display: flex; gap: 10px; padding: 10px 8px; border-radius: 8px; transition: background .15s; }
+.cmt-item:hover { background: rgba(255,255,255,.05); }
+.cmt-item.hot { background: rgba(255,255,255,.04); margin-bottom: 4px; }
+.cmt-avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; flex-shrink: 0; background: rgba(255,255,255,.12); }
+.cmt-avatar-ph { display: grid; place-items: center; color: #b8aca5; font-size: 13px; }
+.cmt-main { flex: 1; min-width: 0; }
+.cmt-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.cmt-user { font-size: 12px; color: #8fd4a8; }
+.cmt-like { font-size: 11px; color: #a89d97; flex-shrink: 0; }
+.cmt-content { font-size: 13px; color: #eee5df; line-height: 1.6; margin-top: 4px; word-break: break-word; }
+.cmt-time { font-size: 11px; color: #8d817b; margin-top: 4px; }
+
+/* 搜索封面加载失败时隐藏破图，露出占位底色 */
+.song-cover.cover-broken { opacity: 0; }
 body.immersive .detail-page { animation: imm-in .4s; }
 @media (max-width: 1100px) {
   .detail-main { gap: 24px; }
