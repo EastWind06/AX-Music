@@ -100,6 +100,27 @@ const MusicAPI = (() => {
     return [];
   }
 
+  /** 内置多平台搜索兜底：不依赖用户导入的音源脚本（音源渠道挂了也能出结果） */
+  async function searchBuiltin(keyword, source = 'all', limit = 40) {
+    if (!window.melody || !window.melody.searchMulti) return [];
+    try {
+      // 内置搜索不支持咪咕，自动改用聚合平台
+      const src = source === 'mg' || source === 'all' ? 'all' : source;
+      const res = await window.melody.searchMulti(keyword, src, limit);
+      const list = (res && res.songs) || [];
+      return list.filter(s => s && s.title).map(s => ({
+        ...s,
+        id: s.id || (s.source || 'builtin') + '_' + s.title,
+        artists: s.artist ? String(s.artist).split(/[、&/]/).map(x => x.trim()).filter(Boolean) : [],
+        tags: inferTags(s.title || '', s.album || ''),
+        qualities: [],
+        cover: fixCover(s.cover || ''),
+        online: true,
+        builtin: true
+      }));
+    } catch (e) { return []; }
+  }
+
   /** 搜索歌单 */
   async function searchPlaylists(keyword, limit = 20) {
     try {
@@ -658,7 +679,7 @@ const MusicAPI = (() => {
   }
 
   return {
-    search, searchPlaylists, personalizedPlaylists, treasurePlaylists, fmtPlayCount, playlistDetail,
+    search, searchBuiltin, searchPlaylists, personalizedPlaylists, treasurePlaylists, fmtPlayCount, playlistDetail,
     getSongUrl, getSongUrlViaLX, getSongUrls, getLyric, getCover, fixCover, parseLyric, topSongs, getCharts,
     getComments, getShareText, findWySongId,
     buildCandidatePool, normalizeSong, inferTags, findDemoSubstitute,
