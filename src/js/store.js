@@ -70,22 +70,84 @@ const Store = (() => {
 
   function getFavorites() { return data.favorites.slice().reverse(); }
 
-  function savePlaylist(name, songs) {
+  /* ---------- 我的歌单：先建空歌单，之后逐首手动加歌 ---------- */
+  function _playlists() {
     if (!Array.isArray(data.playlists)) data.playlists = [];
-    const pl = { id: Date.now(), name, songs, ts: Date.now() };
-    data.playlists.push(pl);
+    return data.playlists;
+  }
+  function _findPlaylist(id) {
+    return _playlists().find(p => String(p.id) === String(id)) || null;
+  }
+  // 只保留播放/展示需要的字段，避免把整份音源原始对象写进磁盘
+  function _slimSong(song) {
+    if (!song) return null;
+    const out = {
+      id: song.id, title: song.title, artist: song.artist, album: song.album || '',
+      cover: song.cover || '', duration: song.duration || 0,
+      source: song.source || 'wy', songId: song.songId || song.id,
+      fileHash: song.fileHash || '', qualities: song.qualities || []
+    };
+    // 洛雪原始 musicInfo 是取播放链接的关键，保留
+    if (song.lx) out.lx = song.lx;
+    if (song.raw) out.raw = song.raw;
+    return out;
+  }
+  function _songKey(s) {
+    return String(s && s.source || '') + '|' + String(s && (s.songId || s.id) || '');
+  }
+
+  function createPlaylist(name) {
+    const pl = { id: 'pl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), name, songs: [], ts: Date.now() };
+    _playlists().push(pl);
     save();
     return pl;
   }
 
   function getPlaylists() {
-    return Array.isArray(data.playlists) ? data.playlists.slice().reverse() : [];
+    return _playlists().slice().reverse();
+  }
+
+  function getPlaylist(id) { return _findPlaylist(id); }
+
+  function addSongToPlaylist(id, song) {
+    const pl = _findPlaylist(id);
+    if (!pl || !song) return { ok: false, reason: 'notfound' };
+    if (!Array.isArray(pl.songs)) pl.songs = [];
+    const k = _songKey(song);
+    if (pl.songs.some(s => _songKey(s) === k)) return { ok: false, reason: 'duplicate', count: pl.songs.length };
+    pl.songs.push(_slimSong(song));
+    save();
+    return { ok: true, count: pl.songs.length };
+  }
+
+  function removeSongFromPlaylist(id, songId) {
+    const pl = _findPlaylist(id);
+    if (!pl || !Array.isArray(pl.songs)) return false;
+    const before = pl.songs.length;
+    pl.songs = pl.songs.filter(s => String(s.songId || s.id) !== String(songId));
+    if (pl.songs.length === before) return false;
+    save();
+    return true;
+  }
+
+  function renamePlaylist(id, name) {
+    const pl = _findPlaylist(id);
+    if (!pl) return false;
+    pl.name = String(name || '').slice(0, 40) || pl.name;
+    save();
+    return true;
   }
 
   function deletePlaylist(id) {
-    if (!Array.isArray(data.playlists)) return;
-    data.playlists = data.playlists.filter(p => String(p.id) !== String(id));
+    data.playlists = _playlists().filter(p => String(p.id) !== String(id));
     save();
+  }
+
+  // 旧接口保留兼容（若历史代码仍调用）：把整份队列建成歌单
+  function savePlaylist(name, songs) {
+    const pl = createPlaylist(name);
+    (Array.isArray(songs) ? songs : []).forEach(s => addSongToPlaylist(pl.id, s));
+    return pl;
   }
 
   function getEvents() { return data.events; }
@@ -126,7 +188,9 @@ const Store = (() => {
 
   return {
     init, save, recordEvent, isFavorite, toggleFavorite, getFavorites,
-    savePlaylist, getPlaylists, deletePlaylist, getEvents, getSettings, setSetting, getStats,
+    savePlaylist, getPlaylists, getPlaylist, createPlaylist, addSongToPlaylist,
+    removeSongFromPlaylist, renamePlaylist, deletePlaylist,
+    getEvents, getSettings, setSetting, getStats,
     saveSession, saveSessionSync, getSession,
     get data() { return data; }
   };

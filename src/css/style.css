@@ -181,7 +181,7 @@ svg { flex-shrink: 0; }
 .song-list { width: 100%; }
 .song-row {
   display: grid;
-  grid-template-columns: 46px 1fr 180px 90px 70px;
+  grid-template-columns: 46px 1fr 180px 90px 118px;
   align-items: center;
   gap: 12px;
   padding: 9px 12px;
@@ -204,7 +204,7 @@ svg { flex-shrink: 0; }
 .mini-btn { width: 26px; height: 26px; border-radius: 5px; display: grid; place-items: center; color: var(--text-sub); }
 .mini-btn:hover { background: rgba(0,0,0,.06); color: var(--primary); }
 .mini-btn.liked { color: var(--primary); }
-.list-header { display: grid; grid-template-columns: 46px 1fr 180px 90px 70px; gap: 12px; padding: 8px 12px; color: var(--text-sub); font-size: 11px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
+.list-header { display: grid; grid-template-columns: 46px 1fr 180px 90px 118px; gap: 12px; padding: 8px 12px; color: var(--text-sub); font-size: 11px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
 
 /* 推荐 explanation */
 .reco-reason {
@@ -470,7 +470,7 @@ body.immersive .source-tab.active::after { background: #4ade80; }
 .lx-song-list .lx-header,
 .lx-song-list .lx-row {
   display: grid;
-  grid-template-columns: 46px minmax(180px, 1.4fr) minmax(120px, .8fr) minmax(140px, .9fr) 80px 70px;
+  grid-template-columns: 46px minmax(180px, 1.4fr) minmax(120px, .8fr) minmax(140px, .9fr) 70px 112px;
   gap: 12px;
 }
 .lx-song-list .lx-header { padding: 8px 12px; }
@@ -950,3 +950,51 @@ body.immersive .sqm-manage { border-color: rgba(255,255,255,.08); color: #b8aca5
 .my-pl-actions { display: flex; gap: 8px; }
 .my-pl-actions .mini-btn { flex: 1; padding: 6px 8px; font-size: 11.5px; border-radius: 14px; cursor: pointer; }
 .my-pl-actions .mini-btn.del:hover { color: #ff3b30; border-color: #ff3b30; }
+
+/* ---------- 加入歌单选择器 ---------- */
+.add-pl-card {
+  width: 420px; max-width: 92vw; max-height: 82vh;
+  background: var(--panel); border-radius: 16px; padding: 22px 22px 16px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.35); display: flex; flex-direction: column;
+}
+.add-pl-card h3 { margin: 0 0 6px; font-size: 17px; color: var(--text); text-align: center; }
+.add-pl-song {
+  margin: 0 0 14px; font-size: 12.5px; color: var(--text-sub); text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.add-pl-list { overflow-y: auto; max-height: 320px; margin-bottom: 14px; }
+.add-pl-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 11px 14px; border-radius: 9px; border: 1px solid var(--border);
+  margin-bottom: 8px; cursor: pointer; transition: .15s; background: var(--bg);
+}
+.add-pl-item:hover { border-color: var(--primary); background: var(--primary-light); }
+.add-pl-item.in-it { opacity: .6; }
+.add-pl-item-name { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.add-pl-item-count { font-size: 11px; color: var(--text-sub); white-space: nowrap; }
+.add-pl-empty { text-align: center; padding: 24px 10px; color: var(--text-sub); font-size: 12.5px; line-height: 1.7; }
+.add-pl-new { display: flex; gap: 10px; align-items: center; }
+.add-pl-new .pl-name-input { flex: 1; min-width: 0; max-width: none; }
+.add-pl-new .hero-btn { white-space: nowrap; }
+.add-pl-card .close-cancel { margin-top: 12px; }
+
+/* 歌单详情头部 */
+.pl-detail-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pl-detail-head h1 { margin: 0; }
+.pl-detail-head .mini-btn { width: auto; padding: 5px 12px; font-size: 12px; border: 1px solid var(--border); border-radius: 14px; }
+.pl-detail-head .mini-btn:hover { border-color: var(--primary); }
+.pl-detail-btns { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+.pl-detail-btns .hero-btn[disabled] { opacity: .45; cursor: not-allowed; }
+.pl-rename-input {
+  font-size: 26px; font-weight: 700; color: var(--text); background: transparent;
+  border: none; border-bottom: 2px solid var(--primary); outline: none; padding: 2px 4px;
+}
+.empty-state .mini-btn#plGoDiscover2 { margin-top: 16px; }
+
+/* 抽屉里的加入歌单按钮 */
+.ds-addpl {
+  margin-left: auto; flex-shrink: 0; width: 22px; height: 22px; border-radius: 5px;
+  color: var(--text-sub); font-size: 15px; line-height: 1; opacity: 0;
+}
+.drawer-song:hover .ds-addpl { opacity: 1; }
+.ds-addpl:hover { background: rgba(0,0,0,.06); color: var(--primary); }

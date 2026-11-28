@@ -100,6 +100,7 @@
       </div>
       <button class="icon-btn" id="barLike" title="喜欢"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></button>
       <button class="icon-btn" id="barShare" title="分享歌曲"><svg viewBox="0 0 24 24" width="17" height="17"><path fill="currentColor" d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg></button>
+      <button class="icon-btn" id="barAddPl" title="把当前歌曲加入歌单"><svg viewBox="0 0 24 24" width="17" height="17"><path fill="currentColor" d="M3 10h12v2H3zm0-4h12v2H3zm0 8h8v2H3zm14-1v3h-3v2h3v3h2v-3h3v-2h-3v-3z"/></svg></button>
     </div>
 
     <div class="player-center">
@@ -151,6 +152,20 @@
         <button class="close-choice" id="closeQuitBtn">退出程序</button>
       </div>
       <button class="close-cancel" id="closeCancelBtn">取消</button>
+    </div>
+  </div>
+
+  <!-- 加入歌单选择器 -->
+  <div id="addPlOverlay" class="close-overlay" style="display:none">
+    <div class="add-pl-card">
+      <h3>加入歌单</h3>
+      <p class="add-pl-song" id="addPlSongName"></p>
+      <div class="add-pl-list" id="addPlList"></div>
+      <div class="add-pl-new">
+        <input id="addPlNewName" class="pl-name-input" type="text" maxlength="40" placeholder="新建歌单名称（留空自动命名）">
+        <button class="hero-btn" id="addPlCreate">新建并加入</button>
+      </div>
+      <button class="close-cancel" id="addPlCancel">取消</button>
     </div>
   </div>
 

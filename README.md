@@ -2,14 +2,14 @@
 
 简洁好用的桌面音乐播放器，带个性化推荐播放。
 
-![版本](https://img.shields.io/badge/版本-v2.0.12-blue) ![平台](https://img.shields.io/badge/平台-Windows-lightgrey) ![协议](https://img.shields.io/badge/许可-Apache--2.0-green)
+![版本](https://img.shields.io/badge/版本-v2.0.13-blue) ![平台](https://img.shields.io/badge/平台-Windows-lightgrey) ![协议](https://img.shields.io/badge/许可-Apache--2.0-green)
 
 ## 下载
 
 | 文件 | 说明 |
 |---|---|
-| [AX-Music-2.0.12-Setup.exe](https://github.com/EastWind06/AX-Music/releases/download/v2.0.12/AX-Music-2.0.12-Setup.exe) | 安装版（推荐） |
-| [AX-Music-2.0.12-win64.zip](https://github.com/EastWind06/AX-Music/releases/download/v2.0.12/AX-Music-2.0.12-win64.zip) | 免安装绿色版 |
+| [AX-Music-2.0.13-Setup.exe](https://github.com/EastWind06/AX-Music/releases/download/v2.0.13/AX-Music-2.0.13-Setup.exe) | 安装版（推荐） |
+| [AX-Music-2.0.13-win64.zip](https://github.com/EastWind06/AX-Music/releases/download/v2.0.13/AX-Music-2.0.13-win64.zip) | 免安装绿色版 |
 
 > 其他版本请前往 [Releases](https://github.com/EastWind06/AX-Music/releases) 页面下载。
 
@@ -19,6 +19,7 @@
 - **推荐**：根据你的听歌口味生成专属日推，听得越多越懂你
 - **搜索**：多平台聚合搜索 + 联想词，支持音源快速切换
 - **播放**：歌词同步滚动、可拖动/点击跳转、封面取色背景、播放列表
+- **我的歌单**：新建空歌单后，在任意歌曲上点「加入歌单」逐首收藏，支持重命名、移除、播放
 - **我喜欢的 / 最近播放**：本地记录，自动持久化
 
 ## 使用说明
