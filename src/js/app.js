@@ -868,7 +868,7 @@ const App = (() => {
       <div class="profile-card">
         <h3>ℹ️ 关于软件</h3>
         <div class="about-row"><span class="about-label">软件名称</span><b>AX Music</b></div>
-        <div class="about-row"><span class="about-label">版本</span><b>v2.0.8</b></div>
+        <div class="about-row"><span class="about-label">版本</span><b>v2.0.9</b></div>
         <div class="about-row"><span class="about-label">软件作用</span><b>本地音乐播放器：多平台搜索播放、歌词与封面、个性化推荐、沉浸式漫游</b></div>
         <div class="about-row"><span class="about-label">作者</span><b>by 东风敬我桂花酒</b></div>
         <div class="about-row"><span class="about-label">开源许可</span><b>Apache License 2.0</b></div>
@@ -1080,7 +1080,7 @@ const App = (() => {
       if (songs.length) searchResultCache.set(cacheKey, songs);
       lastSearchResults = songs;
       if (!songs.length) {
-        resultBox.innerHTML = `<div class="empty-state"><h3>暂无搜索结果</h3><p>可能是网络波动或平台限流</p>
+        resultBox.innerHTML = `<div class="empty-state"><h3>暂无搜索结果</h3><p>可能是网络波动、平台限流或该平台暂时不可用<br>试试切换上方其他平台标签，或点击按钮重试</p>
           <button class="mini-btn" id="searchRetryBtn" style="margin-top:10px">重试搜索</button></div>`;
         const rb = $('#searchRetryBtn');
         if (rb) rb.addEventListener('click', () => doSearch(currentSearchKeyword, currentSearchSource));
@@ -1160,6 +1160,10 @@ const App = (() => {
             <div class="detail-tabs">
               <button class="detail-tab active" data-tab="lyric">歌词</button>
               <button class="detail-tab" data-tab="comments">评论<span id="cmtCount"></span></button>
+              <span class="cmt-sort" id="cmtSortWrap" style="display:none">
+                <button class="cmt-sort-btn active" data-sort="hot">热门</button>
+                <button class="cmt-sort-btn" data-sort="new">最新</button>
+              </span>
             </div>
             <div class="detail-lyric-body" id="detailLyricBody"><div class="no-lyric">加载歌词中...</div></div>
             <div class="detail-cmt-body" id="detailCmtBody" style="display:none"><div class="no-lyric">加载评论中...</div></div>
@@ -1189,7 +1193,7 @@ const App = (() => {
     });
     $('#detailShare').addEventListener('click', () => shareSong(song));
 
-    // 歌词 / 评论 Tab 切换；评论首次打开时才请求
+    // 歌词 / 评论 Tab 切换；评论每次打开都实时从网易云拉取
     let cmtLoadedFor = null;
     $$('.detail-tab').forEach(tab => {
       tab.addEventListener('click', () => {
@@ -1197,11 +1201,30 @@ const App = (() => {
         const isLyric = tab.dataset.tab === 'lyric';
         $('#detailLyricBody').style.display = isLyric ? '' : 'none';
         $('#detailCmtBody').style.display = isLyric ? 'none' : '';
+        const sortWrap = $('#cmtSortWrap');
+        if (sortWrap) sortWrap.style.display = isLyric ? 'none' : '';
         if (!isLyric && cmtLoadedFor !== song.title + '|' + song.artist) {
           cmtLoadedFor = song.title + '|' + song.artist;
           loadSongComments(song);
         }
       });
+    });
+    // 评论排序切换：热门 / 最新
+    $$('#cmtSortWrap .cmt-sort-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (btn.dataset.sort === cmtSort) return;
+        cmtSort = btn.dataset.sort;
+        $$('#cmtSortWrap .cmt-sort-btn').forEach(b => b.classList.toggle('active', b === btn));
+        loadSongComments(song);
+      });
+    });
+    // 无限滚动：接近底部自动加载下一页
+    $('#detailCmtBody').addEventListener('scroll', () => {
+      const box = $('#detailCmtBody');
+      if (!box || box.style.display === 'none') return;
+      if (box.scrollTop + box.clientHeight >= box.scrollHeight - 280 && cmtHasMore && !cmtLoading) {
+        loadSongComments(song, { append: true });
+      }
     });
 
     // 封面取色做背景
@@ -1277,19 +1300,70 @@ const App = (() => {
     try { document.execCommand('copy'); } finally { ta.remove(); }
   }
 
-  /* ---------- 歌曲评论（网易云热评/最新） ---------- */
-  async function loadSongComments(song) {
+  /* ---------- 歌曲评论（网易云，支持热门/最新排序 + 无限滚动分页） ---------- */
+  let cmtSort = 'hot';
+  let cmtPageNo = 1;
+  let cmtCursor = 0;
+  let cmtHasMore = false;
+  let cmtLoading = false;
+  let cmtHotShown = false;
+  let cmtSeen = new Set(); // 跨页去重（网易云热门排序游标会返回少量重复）
+  let cmtObserver = null;
+  /** 哨兵可见性触发加载下一页（IntersectionObserver，不依赖 scroll 事件，最可靠） */
+  function watchCmtSentinel(song) {
+    if (cmtObserver) cmtObserver.disconnect();
+    const lm = $('#cmtLoadMore');
+    const root = $('#detailCmtBody');
+    if (!lm || !root) return;
+    cmtObserver = new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting) && cmtHasMore && !cmtLoading) {
+        loadSongComments(song, { append: true });
+      }
+    }, { root, rootMargin: '160px 0px' });
+    cmtObserver.observe(lm);
+  }
+  async function loadSongComments(song, opts = {}) {
     const box = $('#detailCmtBody');
     if (!box) return;
-    box.innerHTML = '<div class="no-lyric">正在加载评论...</div>';
+    const append = !!opts.append;
+    if (append && cmtLoading) return;
+    cmtLoading = true;
+    if (!append) {
+      cmtPageNo = 1;
+      cmtCursor = 0;
+      cmtHasMore = false;
+      cmtHotShown = false;
+      cmtSeen = new Set();
+      box.innerHTML = '<div class="no-lyric">正在加载评论...</div>';
+    } else {
+      const lm = $('#cmtLoadMore');
+      if (lm) lm.innerHTML = '<div class="no-lyric">正在加载更多评论...</div>';
+    }
     try {
-      const data = await MusicAPI.getComments(song, 20);
+      const data = await MusicAPI.getComments(song, { limit: 20, pageNo: cmtPageNo, sort: cmtSort, cursor: cmtCursor });
       if (!box.isConnected) return;
-      const countEl = $('#cmtCount');
-      if (countEl) countEl.textContent = data.found && data.total ? ` ${data.total > 9999 ? Math.floor(data.total / 10000) + 'w+' : data.total}` : '';
-      if (!data.found || (!data.hot.length && !data.comments.length)) {
+      cmtLoading = false;
+      const lm = $('#cmtLoadMore');
+      if (lm) lm.remove();
+      if (!data.found) {
+        cmtHasMore = false;
         box.innerHTML = '<div class="no-lyric">没有找到这首歌的网易云评论</div>';
         return;
+      }
+      cmtHasMore = !!data.hasMore;
+      const countEl = $('#cmtCount');
+      if (countEl && data.total) countEl.textContent = ' ' + (data.total > 9999 ? Math.floor(data.total / 10000) + 'w+' : data.total);
+      // 跨页去重
+      const freshHot = [], freshNew = [];
+      const take = (arr, into) => (arr || []).forEach(c => {
+        const k = (c.user || '') + '|' + String(c.content || '').slice(0, 80) + '|' + (c.time || '');
+        if (!cmtSeen.has(k)) { cmtSeen.add(k); into.push(c); }
+      });
+      take(data.hot, freshHot);
+      take(data.comments, freshNew);
+      // 空页自动续拉（热门游标偶发重复页，跳过继续取）
+      if (append && !freshNew.length && cmtHasMore && (opts.retry || 0) < 3) {
+        return loadSongComments(song, { append: true, retry: (opts.retry || 0) + 1 });
       }
       const item = (c, cls) => `
         <div class="cmt-item ${cls || ''}">
@@ -1301,15 +1375,34 @@ const App = (() => {
           </div>
         </div>`;
       let html = '';
-      if (data.hot.length) {
-        html += '<div class="cmt-section-title">🔥 热门评论</div>' + data.hot.map(c => item(c, 'hot')).join('');
+      if (!append) {
+        if (freshNew.length) {
+          // 热门排序的列表本身就是按热度排（接口 sortType=2），直接标注
+          html += '<div class="cmt-section-title">' + (cmtSort === 'new' ? '⏱ 最新评论' : '🔥 热门评论') + '</div>' + freshNew.map(c => item(c)).join('');
+        }
+        if (!html) {
+          box.innerHTML = '<div class="no-lyric">暂无评论</div>';
+          return;
+        }
+      } else if (freshNew.length) {
+        html = freshNew.map(c => item(c)).join('');
       }
-      if (data.comments.length) {
-        html += '<div class="cmt-section-title">最新评论</div>' + data.comments.map(c => item(c)).join('');
+      if (cmtHasMore && html) {
+        html += '<div class="cmt-load-more" id="cmtLoadMore"><div class="no-lyric">上滑自动加载更多评论...</div></div>';
       }
-      box.innerHTML = `<div class="cmt-list">${html}</div>`;
+      if (append) box.insertAdjacentHTML('beforeend', html);
+      else box.innerHTML = `<div class="cmt-list">${html}</div>`;
+      cmtPageNo += 1;
+      if (data.nextCursor) cmtCursor = data.nextCursor;
+      watchCmtSentinel(song);
     } catch (e) {
-      box.innerHTML = '<div class="no-lyric">评论加载失败，请稍后再试</div>';
+      cmtLoading = false;
+      if (!append) box.innerHTML = '<div class="no-lyric">评论加载失败，请稍后再试</div>';
+      else {
+        const lm2 = $('#cmtLoadMore');
+        if (lm2) lm2.innerHTML = '<div class="no-lyric">加载失败，上滑重试</div>';
+        cmtHasMore = true; // 允许再次上滑重试
+      }
     }
   }
 
