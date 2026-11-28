@@ -636,6 +636,94 @@ const App = (() => {
     bindSongRows(favorites);
   }
 
+  /* ---------- 我的歌单 ---------- */
+  function renderMyPlaylists() {
+    currentView = 'playlists';
+    $$('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === 'playlists'));
+    const pls = Store.getPlaylists();
+    content.innerHTML = `
+      <div class="page-header">
+        <h1>我的歌单</h1>
+        <p>${pls.length ? `共 ${pls.length} 个歌单 · 保存在本机` : '把正在播放的歌曲保存成歌单，随时接着听'}</p>
+      </div>
+      <div class="pl-save-bar">
+        <input id="plNameInput" class="pl-name-input" type="text" maxlength="40" placeholder="给歌单起个名字（默认：我的歌单）">
+        <button class="hero-btn" id="plSaveCurrent">💾 保存当前播放列表</button>
+      </div>
+      ${pls.length ? `<div class="my-pl-grid">${pls.map((pl, i) => {
+        const songs = Array.isArray(pl.songs) ? pl.songs : [];
+        const cover = songs.find(s => s && s.cover) || null;
+        const d = new Date(pl.ts || Date.now());
+        return `<div class="my-pl-card" data-plid="${esc(pl.id)}">
+          <div class="my-pl-cover" data-act="open">${cover
+            ? `<img src="${esc(cover.cover)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
+            : '<span>♪</span>'}
+            <div class="my-pl-count">${songs.length} 首</div>
+          </div>
+          <div class="my-pl-name" data-act="open" title="${esc(pl.name)}">${esc(pl.name)}</div>
+          <div class="my-pl-meta">${d.getMonth() + 1}月${d.getDate()}日创建</div>
+          <div class="my-pl-actions">
+            <button class="mini-btn" data-act="play" title="播放歌单">▶ 播放</button>
+            <button class="mini-btn del" data-act="del" title="删除歌单">删除</button>
+          </div>
+        </div>`;
+      }).join('')}</div>` : '<div class="empty-state"><h3>还没有歌单</h3><p>上方的「保存当前播放列表」可以创建一个</p></div>'}`;
+
+    const nameInput = $('#plNameInput');
+    const saveBtn = $('#plSaveCurrent');
+    if (saveBtn) saveBtn.addEventListener('click', () => {
+      const queue = Player.getQueue().map(q => q.song || q);
+      if (!queue.length) { showToast('当前播放列表为空，先播放几首歌吧'); return; }
+      const name = (nameInput && nameInput.value.trim()) || `我的歌单 ${Store.getPlaylists().length + 1}`;
+      Store.savePlaylist(name, queue);
+      showToast(`已保存「${name}」· ${queue.length} 首`);
+      renderMyPlaylists();
+    });
+
+    $$('.my-pl-card').forEach(card => {
+      card.addEventListener('click', e => {
+        const pl = Store.getPlaylists().find(p => String(p.id) === String(card.dataset.plid));
+        if (!pl) return;
+        const act = (e.target.closest('[data-act]') || {}).dataset?.act;
+        const songs = Array.isArray(pl.songs) ? pl.songs : [];
+        if (act === 'del') {
+          if (e.target.dataset.confirm === '1') { Store.deletePlaylist(pl.id); showToast('已删除歌单'); renderMyPlaylists(); }
+          else {
+            e.target.dataset.confirm = '1';
+            e.target.textContent = '确认删除?';
+            setTimeout(() => { if (e.target.isConnected) { e.target.dataset.confirm = ''; e.target.textContent = '删除'; } }, 3000);
+          }
+          return;
+        }
+        if (!songs.length) { showToast('这个歌单是空的'); return; }
+        if (act === 'play') {
+          Player.setQueue(songs, 0); updatePlayerBar(); showToast(`开始播放「${pl.name}」`);
+          return;
+        }
+        // 点封面/名称 → 查看歌单内歌曲
+        renderPlaylistSongs(pl, songs);
+      });
+    });
+  }
+
+  function renderPlaylistSongs(pl, songs) {
+    currentView = 'playlists';
+    content.innerHTML = `
+      <div class="page-header">
+        <button class="mini-btn" id="plBack" style="margin-bottom:10px">← 返回我的歌单</button>
+        <h1>${esc(pl.name)}</h1>
+        <p>共 ${songs.length} 首</p>
+        <button class="hero-btn" id="plPlayAll" style="margin-top:14px">▶ 播放全部</button>
+      </div>
+      <div class="song-list">
+        <div class="list-header"><span>#</span><span>歌曲</span><span>歌手</span><span>专辑</span><span></span></div>
+        ${songs.map((s, i) => songRowHTML(s, i)).join('')}
+      </div>`;
+    $('#plBack').addEventListener('click', renderMyPlaylists);
+    $('#plPlayAll').addEventListener('click', () => { Player.setQueue(songs, 0); updatePlayerBar(); showToast(`开始播放「${pl.name}」`); });
+    bindSongRows(songs);
+  }
+
   /* ---------- 最近播放视图 ---------- */
   function renderRecent() {
     currentView = 'recent';
@@ -868,7 +956,7 @@ const App = (() => {
       <div class="profile-card">
         <h3>ℹ️ 关于软件</h3>
         <div class="about-row"><span class="about-label">软件名称</span><b>AX Music</b></div>
-        <div class="about-row"><span class="about-label">版本</span><b>v2.0.10</b></div>
+        <div class="about-row"><span class="about-label">版本</span><b>v2.0.11</b></div>
         <div class="about-row"><span class="about-label">软件作用</span><b>本地音乐播放器：多平台搜索播放、歌词与封面、个性化推荐、沉浸式漫游</b></div>
         <div class="about-row"><span class="about-label">作者</span><b>by 东风敬我桂花酒</b></div>
         <div class="about-row"><span class="about-label">开源许可</span><b>Apache License 2.0</b></div>
@@ -959,25 +1047,39 @@ const App = (() => {
     } catch (e) {}
   };
 
-  // 搜索结果渲染后的批量校正通道：并发 3，逐行从 QQ 音乐等官方渠道取准确专辑图，
-  // 替换音源（小秋等）自带的非原版封面；无封面的占位符也会补成真封面
+  // 搜索结果渲染后的批量校正通道：并发 6（同曲请求自动去重），逐行从 QQ 音乐等官方渠道取准确专辑图，
+  // 替换音源（小秋等）自带的非原版封面；磁盘缓存命中时 0ms 出图
   let coverEnrichSeq = 0;
   function enrichSearchCovers(songs, resultBox) {
     const seq = ++coverEnrichSeq;
     const items = songs.map((s, i) => ({ s, i })).filter(x => x.s);
+    // 同歌名+歌手只校正一次，结果同步应用到所有重复行
+    const seen = new Map();
+    const unique = items.filter(x => {
+      const k = String(x.s.title || '') + '|' + String(x.s.artist || '');
+      if (seen.has(k)) return false;
+      seen.set(k, []); return true;
+    });
+    items.forEach(x => {
+      const k = String(x.s.title || '') + '|' + String(x.s.artist || '');
+      if (seen.has(k)) seen.get(k).push(x);
+    });
     let cursor = 0;
     const worker = async () => {
-      while (cursor < items.length) {
+      while (cursor < unique.length) {
         if (seq !== coverEnrichSeq || lastSearchResults !== songs) return;
-        const { s, i } = items[cursor++];
+        const { s } = unique[cursor++];
+        const group = seen.get(String(s.title || '') + '|' + String(s.artist || '')) || [{ s }];
         try {
           const url = await MusicAPI.getCover({ ...s, force: true });
           if (seq !== coverEnrichSeq || lastSearchResults !== songs) return;
           if (!url) continue;
-          const isPlaying = Player.currentSong() && String(Player.currentSong().id) === String(s.id);
-          s.cover = url;
-          const btn = resultBox.querySelector(`.song-row[data-idx="${i}"] .song-cover-btn`);
-          if (btn) {
+          let isPlaying = false;
+          group.forEach(({ s: one, i }) => {
+            if (Player.currentSong() && String(Player.currentSong().id) === String(one.id)) isPlaying = true;
+            one.cover = url;
+            const btn = resultBox.querySelector(`.song-row[data-idx="${i}"] .song-cover-btn`);
+            if (!btn) return;
             const img = btn.querySelector('.song-cover');
             if (img) {
               if (img.src !== url) { img.src = url; img.classList.remove('cover-broken'); img.style.display = ''; }
@@ -985,13 +1087,13 @@ const App = (() => {
               // 占位符 → 真封面
               btn.innerHTML = `<img class="song-cover" src="${esc(url)}" loading="lazy" referrerpolicy="no-referrer" data-cover="${esc(url)}">`;
             }
-          }
+          });
           // 正在播放的这首：底部栏/详情页封面同步换成校正后的官方图
           if (isPlaying) updatePlayerBar();
         } catch (e) { /* 单行失败不阻塞后续 */ }
       }
     };
-    for (let k = 0; k < 3; k++) worker();
+    for (let k = 0; k < 6; k++) worker();
   }
 
   /** 洛雪搜索页同款列表行：# / 歌曲名 / 艺术家 / 专辑名 / 时长 */
@@ -1064,33 +1166,55 @@ const App = (() => {
     }
 
     try {
-      // 最多尝试 3 次（网络/风控抖动常是瞬时的），间隔递增；已过期的结果直接丢弃
+      // 音源脚本重试 2 次（抖动常是瞬时的）
       let songs = [];
-      for (let attempt = 0; attempt < 3; attempt++) {
+      for (let attempt = 0; attempt < 2; attempt++) {
         if (attempt > 0) {
           if (searchToken !== lastSearchToken) return;
           resultBox.innerHTML = `<div class="loading-small">正在重试搜索「${esc(keyword)}」...</div>`;
-          await new Promise(r => setTimeout(r, 400 * attempt));
+          await new Promise(r => setTimeout(r, 400));
         }
         try {
           songs = await MusicAPI.search(keyword, 40, 1, currentSearchSource);
         } catch (e) { songs = []; }
         if (songs.length) break;
-        // 请求失败时用上一次成功结果兜底
         const cached = searchResultCache.get(cacheKey);
         if (cached && cached.length) { songs = cached; break; }
+      }
+      // 根治空结果：音源渠道全挂时走内置多平台搜索（不依赖导入的音源脚本）
+      let fallbackNote = '';
+      if (!songs.length) {
+        if (searchToken !== lastSearchToken) return;
+        resultBox.innerHTML = `<div class="loading-small">音源暂不可用，正在从内置渠道查找...</div>`;
+        songs = await MusicAPI.searchBuiltin(keyword, currentSearchSource, 40).catch(() => []);
+        if (songs.length) fallbackNote = '音源暂不可用，已自动使用内置平台数据';
+      }
+      if (!songs.length && currentSearchSource !== 'all') {
+        // 单平台内置搜索也空时，最后用聚合搜索兜底
+        songs = await MusicAPI.searchBuiltin(keyword, 'all', 40).catch(() => []);
+        if (songs.length) fallbackNote = '已自动切换到内置聚合搜索结果';
+      }
+      if (!songs.length) {
+        const cached = searchResultCache.get(cacheKey);
+        if (cached && cached.length) songs = cached;
       }
       if (searchToken !== lastSearchToken) return;
       if (songs.length) searchResultCache.set(cacheKey, songs);
       lastSearchResults = songs;
       if (!songs.length) {
-        resultBox.innerHTML = `<div class="empty-state"><h3>暂无搜索结果</h3><p>可能是网络波动、平台限流或该平台暂时不可用<br>试试切换上方其他平台标签，或点击按钮重试</p>
+        resultBox.innerHTML = `<div class="empty-state"><h3>暂无搜索结果</h3><p>音源与内置渠道均未找到「${esc(keyword)}」<br>可尝试更换关键词、切换平台标签，或检查网络代理</p>
           <button class="mini-btn" id="searchRetryBtn" style="margin-top:10px">重试搜索</button></div>`;
         const rb = $('#searchRetryBtn');
         if (rb) rb.addEventListener('click', () => doSearch(currentSearchKeyword, currentSearchSource));
         return;
       }
       renderSearchList(songs, resultBox);
+      if (fallbackNote) {
+        const note = document.createElement('div');
+        note.className = 'search-fallback-note';
+        note.textContent = 'ℹ️ ' + fallbackNote;
+        resultBox.insertBefore(note, resultBox.firstChild);
+      }
     } catch (e) {
       resultBox.innerHTML = `<div class="empty-state"><h3>搜索失败</h3><p>${esc(e.message || '网络异常')}</p>
         <button class="mini-btn" id="searchRetryBtn" style="margin-top:10px">重试搜索</button></div>`;
@@ -1180,6 +1304,7 @@ const App = (() => {
       if (detailFromSearch && currentSearchKeyword && lastSearchResults.length) {
         doSearch(currentSearchKeyword, currentSearchSource);
       } else if (detailFromView === 'favorite') renderFavorites();
+      else if (detailFromView === 'playlists') renderMyPlaylists();
       else if (detailFromView === 'recommend') renderRecommend();
       else renderDiscover();
     });
@@ -1573,6 +1698,26 @@ const App = (() => {
     $('#minBtn').addEventListener('click', () => window.melody.minimize());
     $('#maxBtn').addEventListener('click', () => window.melody.maximize());
     $('#closeBtn').addEventListener('click', () => window.melody.close());
+    // 点 ×（或 Alt+F4）：主进程拦截后弹窗二选一
+    if (window.melody.onCloseRequest) {
+      window.melody.onCloseRequest(() => {
+        const ov = $('#closeOverlay');
+        if (ov) ov.style.display = 'flex';
+      });
+    }
+    const hideCloseDialog = () => { const ov = $('#closeOverlay'); if (ov) ov.style.display = 'none'; };
+    const closeToTray = $('#closeToTrayBtn');
+    if (closeToTray) closeToTray.addEventListener('click', () => {
+      hideCloseDialog();
+      showToast('已最小化到托盘，音乐继续播放');
+      window.melody.hideToTray();
+    });
+    const closeQuit = $('#closeQuitBtn');
+    if (closeQuit) closeQuit.addEventListener('click', () => { hideCloseDialog(); window.melody.quit(); });
+    const closeCancel = $('#closeCancelBtn');
+    if (closeCancel) closeCancel.addEventListener('click', hideCloseDialog);
+    const closeOv = $('#closeOverlay');
+    if (closeOv) closeOv.addEventListener('click', e => { if (e.target === closeOv) hideCloseDialog(); });
 
     // 播放栏封面/曲名点击 → 歌曲详情（封面 + 歌词）
     $('#barCover').addEventListener('click', () => {
@@ -1590,6 +1735,7 @@ const App = (() => {
         if (view === 'discover') renderDiscover();
         else if (view === 'recommend') renderRecommend();
         else if (view === 'favorite') renderFavorites();
+        else if (view === 'playlists') renderMyPlaylists();
         else if (view === 'recent') renderRecent();
         else if (view === 'settings') renderSettings();
       });
