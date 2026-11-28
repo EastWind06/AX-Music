@@ -116,9 +116,35 @@
     }
   });
 
+  // 锁定状态下鼠标移动事件仍会被 forward 进来：
+  // 悬停在控制条/按钮上时通知主进程临时放开点击，其余区域保持穿透
+  let uiHover = false;
+  window.addEventListener('mousemove', e => {
+    if (!locked) {
+      if (uiHover) { uiHover = false; window.melody.lyricLockHover(false); }
+      return;
+    }
+    // 底部控制区整域 + 命中按钮都算 UI 区，避免边界抖动
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const ui = !!(el && (el.closest('.dl-tools, .dl-btn') || e.clientY > innerHeight - 56));
+    if (ui !== uiHover) {
+      uiHover = ui;
+      window.melody.lyricLockHover(ui);
+    }
+  });
+
   window.melody.onLyricLock(on => {
     locked = !!on;
+    uiHover = false;
     body.classList.toggle('locked', locked);
+    const tip = document.getElementById('dlTip');
+    if (on) {
+      if (tip) tip.textContent = '已锁定：鼠标指到控制条仍可点按钮 · Ctrl+Alt+L 解锁';
+      body.classList.add('hint');
+      setTimeout(() => body.classList.remove('hint'), 6000);
+    } else if (tip) {
+      tip.textContent = '拖动歌词可换位置 · Ctrl+Alt+L 锁定穿透';
+    }
   });
 
   function setSize(v) {

@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('melody', {
   maximize: () => ipcRenderer.invoke('window:maximize'),
   close: () => ipcRenderer.invoke('window:close'),
   isMaximized: () => ipcRenderer.invoke('window:isMaximized'),
+  // 应用版本号（设置页「关于软件」用，避免每次发版手改）
+  appVersion: ipcRenderer.sendSync('app:version'),
   hideToTray: () => ipcRenderer.invoke('window:hide-to-tray'),
   quit: () => ipcRenderer.invoke('window:quit'),
   /** 主进程通知：用户点了窗口 ×（含 Alt+F4），弹出退出/托盘选择 */
@@ -60,6 +62,8 @@ contextBridge.exposeInMainWorld('melody', {
   lyricSync: (state) => ipcRenderer.send('lyric:sync', state),
   /** 歌词窗口 → 主界面：播放控制指令 */
   lyricCmd: (cmd) => ipcRenderer.send('lyric:cmd', cmd),
+  // 锁定状态下把「鼠标正悬停在控制条上」告诉主进程，放开点击
+  lyricLockHover: (ui) => ipcRenderer.send('lyric:lock-hover', ui),
   onLyricState: (cb) => ipcRenderer.on('lyric:state', (e, s) => cb(s)),
   onLyricCmd: (cb) => ipcRenderer.on('lyric:cmd', (e, c) => cb(c)),
   onLyricLock: (cb) => ipcRenderer.on('lyric:lock', (e, on) => cb(on)),

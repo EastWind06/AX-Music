@@ -263,7 +263,7 @@ let lyricWindow = null;
 let lastLyricState = null;
 let lyricBoundsTimer = null;
 let lyricLocked = false;
-let lyricShortcutFailed = false;
+let lyricLockShortcut = null;
 const LYRIC_BOUNDS_FILE = path.join(app.getPath('userData'), 'lyric-window.json');
 
 function readLyricBounds() {
@@ -351,6 +351,13 @@ function setLyricLock(on) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('lyric:lock', lyricLocked);
   refreshTrayMenu();
 }
+
+// 锁定 = 默认鼠标穿透；但悬停在控制条/按钮上时临时放开，保证锁定后仍可操作
+ipcMain.on('lyric:lock-hover', (event, ui) => {
+  if (process.env.AX_DEBUG_NET) console.log('[lyric] lock-hover', ui);
+  if (!lyricLocked || !lyricWindow || lyricWindow.isDestroyed()) return;
+  try { lyricWindow.setIgnoreMouseEvents(!ui, { forward: true }); } catch (e) {}
+});
 
 /* ---------------- 歌单多平台抓取（QQ 音乐 / 酷狗音乐） ---------------- */
 const UA_PC = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
@@ -547,6 +554,7 @@ function registerIPC() {
     if (!mainWindow) return;
     if (mainWindow.isMaximized()) mainWindow.unmaximize(); else mainWindow.maximize();
   });
+  ipcMain.on('app:version', (e) => { e.returnValue = app.getVersion(); });
   ipcMain.handle('window:close', () => mainWindow && mainWindow.close());
   ipcMain.handle('window:hide-to-tray', () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide(); return true; });
   ipcMain.handle('window:quit', () => { isQuitting = true; app.quit(); return true; });
@@ -845,17 +853,20 @@ app.whenReady().then(async () => {
   startLxSource();
   createWindow();
   createTray();
-  // 桌面歌词锁定/解锁快捷键（锁定后鼠标穿透，靠它或托盘菜单解开）
-  try {
-    const ok = globalShortcut.register('CommandOrControl+Alt+L', () => {
-      if (lyricWindow && !lyricWindow.isDestroyed()) setLyricLock(!lyricLocked);
-      else createLyricWindow();
-    });
-    if (!ok) {
-      console.warn('[Shortcut] Ctrl+Alt+L 注册失败（被其他程序占用）');
-      lyricShortcutFailed = true;
-    }
-  } catch (e) { lyricShortcutFailed = true; }
+  // 桌面歌词锁定/解锁快捷键（锁定后控制条仍可点，靠它或托盘菜单解锁）
+  // 主快捷键被占用时自动回退备选键，避免出现「锁定后解不开」
+  const lockToggle = () => {
+    if (lyricWindow && !lyricWindow.isDestroyed()) setLyricLock(!lyricLocked);
+    else createLyricWindow();
+  };
+  const candidates = ['CommandOrControl+Alt+L', 'CommandOrControl+Shift+L', 'CommandOrControl+Alt+K'];
+  for (const key of candidates) {
+    try {
+      if (globalShortcut.register(key, lockToggle)) { lyricLockShortcut = key; break; }
+      console.warn('[Shortcut] 注册失败（被占用）：', key);
+    } catch (e) { console.warn('[Shortcut] 注册异常：', key); }
+  }
+  if (!lyricLockShortcut) console.warn('[Shortcut] 所有解锁快捷键均不可用，请用托盘菜单解锁');
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

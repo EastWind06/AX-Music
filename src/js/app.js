@@ -47,6 +47,18 @@ const App = (() => {
   }
   window.showToast = showToast;
 
+  /** 播放模式图标随模式切换：循环 / 随机 / 单曲(带1) / 智能(星芒) */
+  const MODE_ICON_PATHS = {
+    loop: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z',
+    shuffle: 'M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 7.83l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.14z',
+    single: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zM11.3 15.6v-5l-1.4.5V9.5l2.5-.9h1.3v7z',
+    smart: 'M12 3l1.7 4.6 4.6 1.7-4.6 1.7L12 15.6l-1.7-4.6L5.7 9.3l4.6-1.7L12 3zm7 10l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z'
+  };
+  function updateModeIcon(mode) {
+    const path = $('#modeIconPath');
+    if (path && MODE_ICON_PATHS[mode]) path.setAttribute('d', MODE_ICON_PATHS[mode]);
+  }
+
   function esc(str) {
     return String(str || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
@@ -1200,7 +1212,7 @@ const App = (() => {
       <div class="profile-card">
         <h3>ℹ️ 关于软件</h3>
         <div class="about-row"><span class="about-label">软件名称</span><b>AX Music</b></div>
-        <div class="about-row"><span class="about-label">版本</span><b>v2.0.14</b></div>
+        <div class="about-row"><span class="about-label">版本</span><b>v${window.melody && window.melody.appVersion ? window.melody.appVersion : ""}</b></div>
         <div class="about-row"><span class="about-label">软件作用</span><b>本地音乐播放器：多平台搜索播放、歌词与封面、个性化推荐、沉浸式漫游</b></div>
         <div class="about-row"><span class="about-label">作者</span><b>by 东风敬我桂花酒</b></div>
         <div class="about-row"><span class="about-label">开源许可</span><b>Apache License 2.0</b></div>
@@ -2070,14 +2082,15 @@ const App = (() => {
     if (mode === 'snow') return {
       x: Math.random() * innerWidth, y: y0,
       r: 1.6 + Math.random() * 2.3, sp: 42 + Math.random() * 52,
-      ph: Math.random() * 6.28, sw: 16 + Math.random() * 26, a: .55 + Math.random() * .45
+      ph: Math.random() * 6.28, sw: 16 + Math.random() * 26, a: .55 + Math.random() * .45,
+      rot: Math.random() * 6.28, vr: (Math.random() - .5) * .9
     };
-    const hues = ['#c98a3d', '#b9552f', '#d8a94e', '#8f9a3f', '#a86f43', '#cf6b35'];
+    const hues = fxPalette().leaf;
     return {
       x: Math.random() * innerWidth, y: y0,
       sp: 36 + Math.random() * 40, ph: Math.random() * 6.28, sw: 42 + Math.random() * 58,
       rot: Math.random() * 6.28, vr: (Math.random() - .5) * 2.4,
-      s: 6.5 + Math.random() * 5.5, c: hues[(Math.random() * hues.length) | 0], a: .9
+      s: 6.5 + Math.random() * 5.5, c: hues[(Math.random() * hues.length) | 0], a: .92
     };
   }
 
@@ -2086,15 +2099,84 @@ const App = (() => {
     if (mode !== 'rain') p.x = Math.random() * innerWidth;
   }
 
-  function drawLeaf(ctx, x, y, rot, size, color, alpha) {
+  /** 按当前主题取配色：浅色主题用偏深的冷色保证可见，深色主题用亮色 */
+  function fxPalette() {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    return dark ? {
+      dark: true,
+      rain: a => `rgba(174, 202, 236, ${a})`,
+      snow: a => `rgba(255, 255, 255, ${a})`,
+      leaf: ['#c98a3d', '#b9552f', '#d8a94e', '#8f9a3f', '#a86f43', '#cf6b35'],
+      vein: 'rgba(110, 66, 28, .55)'
+    } : {
+      dark: false,
+      // 浅色壁纸上浅蓝几乎隐形：换成饱和度更高的湖蓝，并加深落叶
+      rain: a => `rgba(59, 104, 176, ${Math.min(1, a * 1.25)})`,
+      snow: a => `rgba(88, 128, 186, ${Math.min(1, a * 1.1)})`,
+      leaf: ['#b06a1c', '#96431d', '#ad7714', '#67711b', '#84502a', '#a04a1a'],
+      vein: 'rgba(88, 50, 16, .65)'
+    };
+  }
+
+  /** 六瓣雪花晶体：主枝 + 对称侧枝，比圆点立体得多 */
+  function drawFlake(ctx, x, y, r, rot, color, alpha) {
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(rot);
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(.8, r * .3);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3;
+      const dx = Math.cos(a) * r, dy = Math.sin(a) * r;
+      ctx.moveTo(0, 0);
+      ctx.lineTo(dx, dy);
+      // 主枝 55% 处向两侧伸出的侧枝
+      const bx = dx * .55, by = dy * .55;
+      const px = -Math.sin(a) * r * .34, py = Math.cos(a) * r * .34;
+      ctx.moveTo(bx, by); ctx.lineTo(bx + px, by + py);
+      ctx.moveTo(bx, by); ctx.lineTo(bx - px, by - py);
+    }
+    ctx.stroke();
+    // 中心一颗小芯
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(0, 0, Math.max(1, r * .22), 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  /** 带叶尖、叶柄、叶脉与高光的叶片（尖端朝 +x） */
+  function drawLeaf(ctx, x, y, rot, size, color, alpha, vein) {
+    const s = size;
     ctx.save();
     ctx.translate(x, y); ctx.rotate(rot); ctx.globalAlpha = alpha;
+    // 叶身：两条二次贝塞尔围出的披针形
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.ellipse(0, 0, size, size * .46, 0, 0, Math.PI * 2);
+    ctx.moveTo(s, 0);
+    ctx.quadraticCurveTo(s * .18, -s * .68, -s * .62, -s * .16);
+    ctx.quadraticCurveTo(-s * .92, -s * .05, -s * .92, 0);
+    ctx.quadraticCurveTo(-s * .92, s * .05, -s * .62, s * .16);
+    ctx.quadraticCurveTo(s * .18, s * .68, s, 0);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(110, 66, 28, .55)'; ctx.lineWidth = .8;
-    ctx.beginPath(); ctx.moveTo(-size, 0); ctx.lineTo(size, 0); ctx.stroke();
+    // 叶脉：主脉通到叶尖，两侧各两根侧脉，尾端带一小截叶柄
+    ctx.strokeStyle = vein || 'rgba(110, 66, 28, .55)';
+    ctx.lineWidth = Math.max(.7, s * .09);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-s * .92, 0); ctx.lineTo(s * .82, 0);
+    ctx.moveTo(-s * .42, 0); ctx.lineTo(-s * .2, -s * .3);
+    ctx.moveTo(-s * .42, 0); ctx.lineTo(-s * .2, s * .3);
+    ctx.moveTo(-s * .02, 0); ctx.lineTo(s * .14, -s * .26);
+    ctx.moveTo(-s * .02, 0); ctx.lineTo(s * .14, s * .26);
+    ctx.stroke();
+    // 受光面高光
+    ctx.fillStyle = 'rgba(255, 255, 255, .22)';
+    ctx.beginPath();
+    ctx.moveTo(s * .78, 0);
+    ctx.quadraticCurveTo(s * .12, -s * .42, -s * .5, -s * .1);
+    ctx.quadraticCurveTo(s * .1, -s * .12, s * .78, 0);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -2103,14 +2185,16 @@ const App = (() => {
     const dt = Math.min(.05, (t - fxLastT) / 1000 || .016);
     fxLastT = t; fxT = t;
     const g = fxGround(), ctx = fxCtx, mode = fxMode;
+    const P = fxPalette();
     ctx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
     const wind = Math.sin(t / 2400) * 16 + Math.sin(t / 800) * 5;
 
     for (const p of fxParticles) {
       if (mode === 'rain') {
         p.y += p.sp * dt; p.x += wind * 1.7 * dt;
-        ctx.strokeStyle = 'rgba(174, 202, 236,' + p.a + ')';
-        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = P.rain(p.a);
+        ctx.lineWidth = 1.3;
+        ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(p.x, p.y);
         ctx.lineTo(p.x - wind * .14, p.y - p.len);
@@ -2119,10 +2203,8 @@ const App = (() => {
       } else if (mode === 'snow') {
         p.y += p.sp * dt;
         const sway = Math.sin(t / 1000 + p.ph) * p.sw;
-        ctx.fillStyle = 'rgba(255,255,255,' + p.a + ')';
-        ctx.beginPath();
-        ctx.arc(p.x + sway, p.y, p.r, 0, Math.PI * 2);
-        ctx.fill();
+        p.rot += p.vr * dt;
+        drawFlake(ctx, p.x + sway, p.y, p.r * 2.1, p.rot, P.snow(p.a));
         if (p.y >= g) {
           // 落到播放栏上缘：轻轻弹起一小下，再留一小片慢慢消融
           fxHits.push({ type: 'flake', x: p.x + sway, y: g - 1, r: p.r * .8, life: 1.4 + Math.random() });
@@ -2133,9 +2215,9 @@ const App = (() => {
         p.y += (p.sp + Math.sin(t / 900 + p.ph) * 12) * dt;
         const sway = Math.sin(t / 1100 + p.ph) * p.sw;
         p.rot += p.vr * dt;
-        drawLeaf(ctx, p.x + sway, p.y, p.rot + Math.sin(t / 700 + p.ph) * .7, p.s, p.c, p.a);
+        drawLeaf(ctx, p.x + sway, p.y, p.rot + Math.sin(t / 700 + p.ph) * .7, p.s * 1.5, p.c, p.a, P.vein);
         if (p.y >= g) {
-          fxHits.push({ type: 'leaf', x: p.x + sway, y: g - 2, rot: p.rot, s: p.s, c: p.c, life: 2.6, vx: 14 + Math.random() * 22 });
+          fxHits.push({ type: 'leaf', x: p.x + sway, y: g - 2, rot: p.rot, s: p.s * 1.5, c: p.c, life: 2.6, vx: 14 + Math.random() * 22 });
           fxRespawn(p, mode, g);
         }
       }
@@ -2148,25 +2230,25 @@ const App = (() => {
       if (h.life <= 0) { fxHits.splice(i, 1); continue; }
       if (h.type === 'rain-drop') {
         h.vy += 620 * dt; h.x += h.vx * dt; h.y += h.vy * dt;
-        ctx.fillStyle = 'rgba(174, 202, 236,' + Math.min(.75, h.life * 2) + ')';
-        ctx.beginPath(); ctx.arc(h.x, h.y, 1.1, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = P.rain(Math.min(.75, h.life * 2));
+        ctx.beginPath(); ctx.arc(h.x, h.y, 1.2, 0, Math.PI * 2); ctx.fill();
       } else if (h.type === 'rain-ripple') {
         const k = 1 - h.life / h.max;
-        ctx.strokeStyle = 'rgba(174, 202, 236,' + (h.life / h.max) * .6 + ')';
+        ctx.strokeStyle = P.rain((h.life / h.max) * .6);
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.ellipse(h.x, h.y, 3 + k * h.w, (3 + k * h.w) * .3, 0, Math.PI, Math.PI * 2);
         ctx.stroke();
       } else if (h.type === 'flake') {
-        ctx.fillStyle = 'rgba(255,255,255,' + Math.min(.8, h.life * .55) + ')';
+        ctx.fillStyle = P.snow(Math.min(.75, h.life * .55));
         ctx.beginPath(); ctx.ellipse(h.x, h.y, h.r * 1.6, h.r * .55, 0, 0, Math.PI * 2); ctx.fill();
       } else if (h.type === 'bounce') {
         h.vy += 320 * dt; h.x += h.vx * dt; h.y += h.vy * dt;
-        ctx.fillStyle = 'rgba(255,255,255,' + Math.min(.85, h.life * 1.6) + ')';
+        ctx.fillStyle = P.snow(Math.min(.8, h.life * 1.6));
         ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2); ctx.fill();
       } else if (h.type === 'leaf') {
         h.x += h.vx * dt; h.rot += .6 * dt;
-        drawLeaf(ctx, h.x, h.y, h.rot, h.s, h.c, Math.min(.85, h.life * .5));
+        drawLeaf(ctx, h.x, h.y, h.rot, h.s, h.c, Math.min(.85, h.life * .5), P.vein);
       }
     }
   }
@@ -2511,14 +2593,15 @@ const App = (() => {
 
     $('#modeBtn').addEventListener('click', () => {
       const modes = ['loop', 'shuffle', 'single', 'smart'];
-      const icons = ['loop', 'shuffle', 'single', 'smart'];
       const labels = { loop: '列表循环', shuffle: '随机播放', single: '单曲循环', smart: '智能推荐播放' };
       const idx = modes.indexOf(Player.getMode());
       const nextMode = modes[(idx + 1) % modes.length];
       Player.setMode(nextMode);
+      updateModeIcon(nextMode);
       showToast('播放模式：' + labels[nextMode]);
       $('#modeBtn').title = labels[nextMode];
     });
+    updateModeIcon(Player.getMode());
 
     $('#recommendBtn').addEventListener('click', () => startRoaming());
 
@@ -2606,6 +2689,7 @@ const App = (() => {
         const labels = { loop: '列表循环', shuffle: '随机播放', single: '单曲循环', smart: '智能推荐播放' };
         const mb = $('#modeBtn');
         if (mb && sess.mode && labels[sess.mode]) mb.title = labels[sess.mode];
+        updateModeIcon(sess.mode);
       }
     } catch (e) {}
     // 关闭窗口前同步保存会话，保证进度落盘
