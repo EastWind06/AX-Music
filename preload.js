@@ -6,6 +6,10 @@ contextBridge.exposeInMainWorld('melody', {
   maximize: () => ipcRenderer.invoke('window:maximize'),
   close: () => ipcRenderer.invoke('window:close'),
   isMaximized: () => ipcRenderer.invoke('window:isMaximized'),
+  hideToTray: () => ipcRenderer.invoke('window:hide-to-tray'),
+  quit: () => ipcRenderer.invoke('window:quit'),
+  /** 主进程通知：用户点了窗口 ×（含 Alt+F4），弹出退出/托盘选择 */
+  onCloseRequest: (cb) => ipcRenderer.on('window:close-request', () => cb()),
 
   // 数据
   getData: () => ipcRenderer.invoke('data:get'),
