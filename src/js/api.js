@@ -228,7 +228,7 @@ const MusicAPI = (() => {
    */
   /** 排除翻唱/现场/Remix 等非原唱版本 */
   function isCoverVersion(name) {
-    return /翻唱|原唱|cover|live|现场|演唱会|remix|混音|伴奏|instrumental|dj/i.test(String(name || ''));
+    return /翻唱|原唱|cover|live|现场|演唱会|音乐会|remix|混音|伴奏|instrumental|纯音乐|dj|版本|\bdemo\b|仿唱|模仿/i.test(String(name || ''));
   }
 
   async function findMatchingLXSong(song, src) {
@@ -248,12 +248,17 @@ const MusicAPI = (() => {
         const sArtists = String(s.artist || '').split(/[,、/&]/).map(normStr);
         const artistHit = !artists.length || sArtists.some(a => artists.some(b => a && (a.includes(b) || b.includes(a))));
         if (!artistHit) continue;
-        // 原唱版本优先，翻唱/Live 靠后
+        // 原唱版本优先，翻唱/Live 靠后；歌名完全一致再优先
         const penalty = isCoverVersion(s.title) || isCoverVersion(s.album) ? 1 : 0;
-        candidates.push({ s, penalty });
+        const exact = sN === tN ? 0 : 1;
+        candidates.push({ s, penalty, exact });
       }
-      candidates.sort((a, b) => a.penalty - b.penalty);
-      if (candidates.length) matched = candidates[0].s;
+      candidates.sort((a, b) => (a.penalty - b.penalty) || (a.exact - b.exact));
+      if (candidates.length) {
+        matched = candidates[0].s;
+        // 把惩罚标记带出去：跨平台竞速时干净版本优先采用
+        matched._penalty = candidates[0].penalty;
+      }
     } catch (e) { /* 匹配失败回落 null */ }
     if (matched && matched.lx) {
       // 把匹配结果回写到歌曲对象，后续歌词/封面/播放都能用上真实 musicInfo
@@ -338,18 +343,31 @@ const MusicAPI = (() => {
     }
 
     // 智能适配 + 跨平台兜底全部并行：同平台/其他平台的搜索并发，
-    // 各平台取链接也并发，任一平台拿到可用链接立即采用（不再逐平台串行等待）
+    // 各平台取链接也并发。为避免竞速抢到 Live/翻唱错版：
+    // 先只竞速「干净匹配」（无惩罚标记）的平台，3.5 秒内没拿到结果，
+    // 才让带惩罚标记的平台一起加入竞速兜底
     const targets = [src, 'kw', 'kg', 'tx', 'mg'].filter((v, i, a) => a.indexOf(v) === i);
     const matchedList = await Promise.all(
       targets.map(t => findMatchingLXSong(song, t).catch(() => null))
     );
-    const urlPromises = matchedList.map((m, i) => {
-      if (!m) return Promise.resolve(null);
+    const mkUrlPromise = (i) => {
+      const m = matchedList[i];
       const info = buildInfo(m, targets[i]);
       if (m.fileHash) info.hash = m.fileHash;
       return requestUrlOnce(targets[i], info, type).then(x => (x && x.ok) ? x.url : null);
+    };
+    const cleanIdx = [], fallIdx = [];
+    matchedList.forEach((m, i) => {
+      if (!m) return;
+      (m._penalty ? fallIdx : cleanIdx).push(i);
     });
-    return await raceSuccess(urlPromises);
+    if (cleanIdx.length) {
+      const early = await withTimeout(raceSuccess(cleanIdx.map(mkUrlPromise)), 3500);
+      if (early) return early;
+      // 干净平台还没出结果：与惩罚平台一起竞速（干净平台的请求继续在跑）
+      return await raceSuccess([...cleanIdx, ...fallIdx].map(mkUrlPromise));
+    }
+    return await raceSuccess(fallIdx.map(mkUrlPromise));
   }
 
   /** 获取歌曲播放 URL：只走洛雪音源，不用别的平台 ID 错误兜底（避免播成翻唱）；带链接缓存 */
@@ -394,13 +412,112 @@ const MusicAPI = (() => {
     return '';
   }
 
-  /** 封面补全：搜索结果无封面时跨平台补齐 */
+  /** 封面补全：搜索结果无封面时跨平台补齐；song.force=true 时强制重取准确封面 */
   async function getCover(song) {
     if (!song || !window.melody || !window.melody.lxCover) return song && song.cover || '';
     try {
       const res = await window.melody.lxCover(song);
       return res && res.cover || song.cover || '';
     } catch (e) { return song.cover || ''; }
+  }
+
+  /* ---------- 网易云歌曲定位（评论/分享共用） ---------- */
+  const wyIdCache = new Map();
+  const wyAliasCache = new Map();
+  /** 歌手别名（网易云搜索结果里歌手常用英文名，如 Jay = 周杰伦），按歌手 id 缓存 */
+  async function getWyArtistAliases(aid) {
+    if (!aid) return [];
+    if (wyAliasCache.has(aid)) return wyAliasCache.get(aid);
+    let aliases = [];
+    try {
+      const res = await call('/artist/detail', { id: Number(aid) });
+      const a = res && res.data && res.data.artist;
+      if (a) aliases = (a.alias || []).concat([a.name || '']).filter(Boolean);
+    } catch (e) { /* 忽略 */ }
+    wyAliasCache.set(aid, aliases);
+    return aliases;
+  }
+
+  /** 在网易云找到这首歌的 ID：本就是网易云歌直接用；
+   *  否则走网易云官方搜索接口（LX 音源的 wy 平台搜索部分脚本不可用），
+   *  匹配规则：歌名完全一致 + 无翻唱词 + 歌手名/别名命中 */
+  async function findWySongId(song) {
+    if (!song) return null;
+    const key = String(song.title || '') + '|' + String(song.artist || '');
+    if (wyIdCache.has(key)) return wyIdCache.get(key);
+    let id = null;
+    try {
+      if (String(song.source || '') === 'wy' && /^\d+$/.test(String(song.id))) {
+        id = String(song.id);
+      } else {
+        const res = await call('/search', { keywords: song.title + ' ' + (song.artist || ''), limit: 12, type: 1 });
+        if (res.code === 200 && res.result && Array.isArray(res.result.songs)) {
+          const tN = normStr(song.title);
+          const artists = String(song.artist || '').split(/[,、/&]/).map(normStr).filter(Boolean);
+          let best = null;
+          for (const s of res.result.songs) {
+            const sN = normStr(s.name);
+            if (!sN || sN !== tN) continue; // 歌名必须完全一致，避免同名的现场/翻唱版本
+            const albumName = (s.al && s.al.name) || (s.album && (typeof s.album === 'string' ? s.album : s.album.name)) || '';
+            if (isCoverVersion(s.name) || isCoverVersion(albumName)) continue;
+            const ars = s.ar || s.artists || [];
+            const sArtNames = ars.map(a => normStr(a && a.name)).filter(Boolean);
+            let hit = !artists.length || sArtNames.some(a => artists.some(b => a.includes(b) || b.includes(a)));
+            if (!hit && artists.length) {
+              // 歌手名直接对不上时，尝试歌手别名（英文艺名 ↔ 中文名）
+              for (const ar of ars.slice(0, 3)) {
+                const aliases = await getWyArtistAliases(ar && ar.id);
+                if (aliases.some(al => {
+                  const n = normStr(al);
+                  return n && artists.some(b => n.includes(b) || b.includes(n));
+                })) { hit = true; break; }
+              }
+            }
+            if (!hit) continue;
+            if (!best || (s.duration || 0) > (best.duration || 0)) {
+              best = { id: String(s.id), duration: s.duration || 0 };
+            }
+          }
+          if (best) id = best.id;
+        }
+      }
+    } catch (e) { /* 定位失败 */ }
+    if (id) wyIdCache.set(key, id);
+    return id;
+  }
+
+  /** 网易云歌曲评论：热评 + 最新（有对应的网易云歌曲才有评论） */
+  async function getComments(song, limit = 20) {
+    const id = await findWySongId(song);
+    if (!id) return { found: false, hot: [], comments: [], total: 0 };
+    try {
+      const res = await call('/comment/music', { id, limit, offset: 0, timestamp: Date.now() });
+      if (res.code === 200) {
+        const mapC = c => ({
+          user: (c.user && c.user.nickname) || '匿名',
+          avatar: (c.user && c.user.avatarUrl) || '',
+          content: c.content || '',
+          liked: c.likedCount || 0,
+          time: c.time ? new Date(c.time).toLocaleDateString('zh-CN') : ''
+        });
+        return {
+          found: true,
+          hot: (res.hotComments || []).map(mapC).slice(0, 10),
+          comments: (res.comments || []).map(mapC),
+          total: res.total || 0
+        };
+      }
+    } catch (e) { /* 回落 */ }
+    return { found: false, hot: [], comments: [], total: 0 };
+  }
+
+  /** 分享文案：能定位到网易云就带链接，否则纯文字 */
+  async function getShareText(song) {
+    if (!song) return '';
+    const id = await findWySongId(song);
+    const line = `${song.title || ''} - ${song.artist || ''}`;
+    if (id) return `🎵 正在听《${song.title}》 ${song.artist || ''}\n${'https://music.163.com/song?id=' + id}\n—— 来自 AX Music`;
+    return `🎵 正在听《${line}》\n—— 来自 AX Music`;
   }
 
   /** 解析 LRC 歌词为数组 */
@@ -491,6 +608,7 @@ const MusicAPI = (() => {
   return {
     search, searchPlaylists, personalizedPlaylists, treasurePlaylists, fmtPlayCount, playlistDetail,
     getSongUrl, getSongUrlViaLX, getSongUrls, getLyric, getCover, fixCover, parseLyric, topSongs, getCharts,
+    getComments, getShareText, findWySongId,
     buildCandidatePool, normalizeSong, inferTags, findDemoSubstitute,
     invalidateSongUrl
   };
