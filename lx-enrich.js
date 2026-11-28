@@ -220,16 +220,19 @@ function normalizeCover(url) {
   return url;
 }
 
-/** 封面：先规范化自带 img；缺失则跨平台按歌名+歌手补封面 */
+/** 封面：先规范化自带 img；缺失则跨平台按歌名+歌手补封面
+ *  song.force=true 时为「校正模式」：不信任源站自带 img（常有错图），
+ *  强制跨平台重取，且要求歌名精确匹配（网易优先，专辑图最准） */
 async function getCover(song) {
   if (!song) return '';
-  const own = normalizeCover(song.img || song.cover || (song.lx && song.lx.img) || '');
+  const force = !!song.force;
+  const own = force ? '' : normalizeCover(song.img || song.cover || (song.lx && song.lx.img) || '');
   if (own) return own;
 
   const name = song.name || song.title || '';
   if (!name) return '';
   const artist = song.singer || song.artist || '';
-  const key = 'cover:' + name + ':' + artist;
+  const key = (force ? 'coverF:' : 'cover:') + name + ':' + artist;
   const cached = coverCache.get(key);
   if (cached) return cached; // 只缓存成功结果；失败不缓存，下次还能重试
 
@@ -243,11 +246,14 @@ async function getCover(song) {
     const hit = list.find(s => String(s.name || '').trim().toLowerCase() === lower
       && (!artist || String(s.singer || '').includes(artist)))
       || list.find(s => String(s.name || '').trim().toLowerCase() === lower)
-      || list[0];
+      // 校正模式要求命中精确歌名，避免凑数选到别的歌的封面
+      || (force ? null : list[0]);
     return normalizeCover(hit && hit.img);
   };
+  // 校正模式网易优先（专辑图与歌对应最准），普通补齐模式 QQ 优先（响应快）
+  const order = force ? ['wy', 'tx', 'kw', 'kg', 'mg'] : ['tx', 'wy', 'kw', 'kg', 'mg'];
   const probe = () => Promise.all(
-    ['tx', 'wy', 'kw', 'kg', 'mg'].map(src =>
+    order.map(src =>
       LXR.search(kw, src, 6).then(pickCover).catch(() => ''))
   );
   let urls = await probe();
