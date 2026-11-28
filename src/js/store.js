@@ -71,10 +71,21 @@ const Store = (() => {
   function getFavorites() { return data.favorites.slice().reverse(); }
 
   function savePlaylist(name, songs) {
+    if (!Array.isArray(data.playlists)) data.playlists = [];
     const pl = { id: Date.now(), name, songs, ts: Date.now() };
     data.playlists.push(pl);
     save();
     return pl;
+  }
+
+  function getPlaylists() {
+    return Array.isArray(data.playlists) ? data.playlists.slice().reverse() : [];
+  }
+
+  function deletePlaylist(id) {
+    if (!Array.isArray(data.playlists)) return;
+    data.playlists = data.playlists.filter(p => String(p.id) !== String(id));
+    save();
   }
 
   function getEvents() { return data.events; }
@@ -115,7 +126,7 @@ const Store = (() => {
 
   return {
     init, save, recordEvent, isFavorite, toggleFavorite, getFavorites,
-    savePlaylist, getEvents, getSettings, setSetting, getStats,
+    savePlaylist, getPlaylists, deletePlaylist, getEvents, getSettings, setSetting, getStats,
     saveSession, saveSessionSync, getSession,
     get data() { return data; }
   };
