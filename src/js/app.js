@@ -868,7 +868,7 @@ const App = (() => {
       <div class="profile-card">
         <h3>ℹ️ 关于软件</h3>
         <div class="about-row"><span class="about-label">软件名称</span><b>AX Music</b></div>
-        <div class="about-row"><span class="about-label">版本</span><b>v2.0.9</b></div>
+        <div class="about-row"><span class="about-label">版本</span><b>v2.0.10</b></div>
         <div class="about-row"><span class="about-label">软件作用</span><b>本地音乐播放器：多平台搜索播放、歌词与封面、个性化推荐、沉浸式漫游</b></div>
         <div class="about-row"><span class="about-label">作者</span><b>by 东风敬我桂花酒</b></div>
         <div class="about-row"><span class="about-label">开源许可</span><b>Apache License 2.0</b></div>
@@ -959,8 +959,8 @@ const App = (() => {
     } catch (e) {}
   };
 
-  // 搜索结果渲染后的批量校正通道：并发 3，逐行用网易云等平台的准确专辑图
-  // 替换源站返回的错图（封面和歌对不上）；无封面的占位符也会补成真封面
+  // 搜索结果渲染后的批量校正通道：并发 3，逐行从 QQ 音乐等官方渠道取准确专辑图，
+  // 替换音源（小秋等）自带的非原版封面；无封面的占位符也会补成真封面
   let coverEnrichSeq = 0;
   function enrichSearchCovers(songs, resultBox) {
     const seq = ++coverEnrichSeq;
@@ -974,16 +974,20 @@ const App = (() => {
           const url = await MusicAPI.getCover({ ...s, force: true });
           if (seq !== coverEnrichSeq || lastSearchResults !== songs) return;
           if (!url) continue;
+          const isPlaying = Player.currentSong() && String(Player.currentSong().id) === String(s.id);
           s.cover = url;
           const btn = resultBox.querySelector(`.song-row[data-idx="${i}"] .song-cover-btn`);
-          if (!btn) continue;
-          const img = btn.querySelector('.song-cover');
-          if (img) {
-            if (img.src !== url) { img.src = url; img.classList.remove('cover-broken'); img.style.display = ''; }
-          } else {
-            // 占位符 → 真封面
-            btn.innerHTML = `<img class="song-cover" src="${esc(url)}" loading="lazy" referrerpolicy="no-referrer" data-cover="${esc(url)}">`;
+          if (btn) {
+            const img = btn.querySelector('.song-cover');
+            if (img) {
+              if (img.src !== url) { img.src = url; img.classList.remove('cover-broken'); img.style.display = ''; }
+            } else {
+              // 占位符 → 真封面
+              btn.innerHTML = `<img class="song-cover" src="${esc(url)}" loading="lazy" referrerpolicy="no-referrer" data-cover="${esc(url)}">`;
+            }
           }
+          // 正在播放的这首：底部栏/详情页封面同步换成校正后的官方图
+          if (isPlaying) updatePlayerBar();
         } catch (e) { /* 单行失败不阻塞后续 */ }
       }
     };
@@ -1108,7 +1112,7 @@ const App = (() => {
         ${songs.map((s, i) => lxSongRowHTML(s, i)).join('')}
       </div>`;
     bindSongRows(songs);
-    // 1) 无封面 → 跨平台补齐；2) 有封面 → 后台用网易云准确专辑图校正源站错图
+    // 封面校正：全部改用 QQ 音乐等官方渠道的准确专辑图（不信音源自带图）
     enrichSearchCovers(songs, resultBox);
   }
 
