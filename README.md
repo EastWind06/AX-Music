@@ -8,8 +8,8 @@
 
 | 文件 | 说明 |
 |---|---|
-| [AX-Music-2.0.5-Setup.exe](https://github.com/EastWind06/AX-Music/releases/download/v2.0.3/AX-Music-2.0.5-Setup.exe) | 安装版（推荐） |
-| [AX-Music-2.0.5-win64.zip](https://github.com/EastWind06/AX-Music/releases/download/v2.0.3/AX-Music-2.0.5-win64.zip) | 免安装绿色版 |
+| [AX-Music-2.0.12-Setup.exe](https://github.com/EastWind06/AX-Music/releases/download/v2.0.12/AX-Music-2.0.12-Setup.exe) | 安装版（推荐） |
+| [AX-Music-2.0.12-win64.zip](https://github.com/EastWind06/AX-Music/releases/download/v2.0.12/AX-Music-2.0.12-win64.zip) | 免安装绿色版 |
 
 > 其他版本请前往 [Releases](https://github.com/EastWind06/AX-Music/releases) 页面下载。
 
