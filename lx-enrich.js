@@ -5,6 +5,8 @@
  */
 const crypto = require('crypto');
 const zlib = require('zlib');
+const fs = require('fs');
+const path = require('path');
 const { lxRequest } = require('./lx-sandbox');
 const LXR = require('./lx-renderer-search');
 
@@ -213,6 +215,49 @@ async function getLyric(song) {
 
 /* ---------------- 封面 ---------------- */
 const coverCache = new Map();
+const pendingCovers = new Map(); // 同一首歌并发请求去重（搜索结果里常有重复歌曲）
+const missCache = new Map();     // 确实找不到的歌：短时间内不再重复打接口
+const upgradeAttempted = new Set(); // 旧咪咕缓存每首歌每次运行只尝试升级一次
+const MISS_TTL = 10 * 60 * 1000;
+let COVER_CACHE_FILE = '';
+let coverSaveTimer = null;
+const COVER_TTL = 14 * 24 * 3600 * 1000; // 封面 URL 基本不变，缓存 14 天
+try {
+  const electron = require('electron');
+  const app = electron.app || (electron.remote && electron.remote.app);
+  if (app && app.getPath) {
+    COVER_CACHE_FILE = path.join(app.getPath('userData'), 'melody-data', 'cover-cache.json');
+  }
+} catch (e) { /* 非 Electron 环境跳过磁盘缓存 */ }
+function loadCoverCache() {
+  if (!COVER_CACHE_FILE) return;
+  try {
+    const obj = JSON.parse(fs.readFileSync(COVER_CACHE_FILE, 'utf8'));
+    const now = Date.now();
+    Object.keys(obj).forEach(k => {
+      const v = obj[k];
+      if (v && v.u && (!v.t || now - v.t < COVER_TTL)) coverCache.set(k, v.u);
+    });
+  } catch (e) { /* 缓存损坏则忽略 */ }
+}
+function persistCoverCache() {
+  if (!COVER_CACHE_FILE || coverSaveTimer) return;
+  coverSaveTimer = setTimeout(() => {
+    coverSaveTimer = null;
+    try {
+      const obj = {};
+      const now = Date.now();
+      let n = 0;
+      for (const [k, u] of coverCache) {
+        if (++n > 1000) break; // 控制体积
+        obj[k] = { u, t: now };
+      }
+      fs.mkdirSync(path.dirname(COVER_CACHE_FILE), { recursive: true });
+      fs.writeFileSync(COVER_CACHE_FILE, JSON.stringify(obj));
+    } catch (e) { /* 磁盘缓存写失败不影响使用 */ }
+  }, 1500);
+}
+loadCoverCache();
 function normalizeCover(url) {
   if (!url || typeof url !== 'string') return '';
   // 网易图片 CDN 支持 https，升级避免混合内容与防盗链
@@ -234,9 +279,17 @@ async function getCover(song) {
   const artist = song.singer || song.artist || '';
   const key = (force ? 'coverF:' : 'cover:') + name + ':' + artist;
   const cached = coverCache.get(key);
-  // 咪咕图非原版多：校正模式下遇到缓存的咪咕结果，仍尝试升级为 QQ 官方图
-  if (cached && !(force && /migu/i.test(cached))) return cached;
-
+  // 咪咕图非原版多：校正模式下旧咪咕缓存每首歌只尝试升级一次，避免反复打接口
+  if (cached) {
+    if (!(force && /migu/i.test(cached))) return cached;
+    if (upgradeAttempted.has(key)) return cached;
+    upgradeAttempted.add(key);
+  }
+  const missExp = missCache.get(key);
+  if (missExp && Date.now() < missExp) return ''; // 刚确认过找不到，直接跳过
+  // 同一首歌的并发请求共用一个结果，避免 40 行里重复歌名重复打接口
+  if (pendingCovers.has(key)) return pendingCovers.get(key);
+  const coverTask = (async () => {
   // 封面获取流程：QQ 官方接口 → 音源各平台 → 网易官方 → 重试一轮
   const kw = name + (artist ? ' ' + artist : '');
   const lower = name.trim().toLowerCase();
@@ -261,22 +314,34 @@ async function getCover(song) {
   try {
     const NCM = require('NeteaseCloudMusicApi');
     if (NCM && typeof NCM.search === 'function') {
-      ncmProbe = async () => {
+      const probeNcm = async (q) => {
         try {
-          const res = await NCM.search({ keywords: kw, limit: 6, type: 1 });
+          const res = await NCM.search({ keywords: q, limit: 8, type: 1 });
           const list = (res.body && res.body.result && res.body.result.songs) || [];
           const hit = list.find(s => String(s.name || '').trim().toLowerCase() === lower
             && (!artist || (s.artists || []).some(a => String(a.name || '').includes(artist))))
             || list.find(s => String(s.name || '').trim().toLowerCase() === lower)
             || (force ? null : list[0]);
-          return hit && hit.al && hit.al.picUrl ? normalizeCover(hit.al.picUrl) : '';
+          // 网易官方搜索返回旧格式（album.picUrl）或新格式（al.picUrl），两种都要认
+          const al = hit && (hit.al || hit.album);
+          return al && al.picUrl ? normalizeCover(al.picUrl) : '';
         } catch (e) { return ''; }
+      };
+      // 惰性并行：被调用时才发请求；两个查询并行，不串行等待
+      let ncmPromise = null;
+      ncmProbe = () => {
+        if (!ncmPromise) ncmPromise = Promise.all([probeNcm(kw), name !== kw ? probeNcm(name) : Promise.resolve('')]).then(([a, b]) => a || b);
+        return ncmPromise;
       };
     }
   } catch (e) { /* 模块不可用则跳过该兜底 */ }
 
   /** QQ 音乐官方搜索（不依赖音源脚本）：按专辑 mid 拼官方封面 URL，原版率最高 */
+  let qqFailStreak = 0;
+  let qqCooldownUntil = 0;
   const qqOfficialCover = async () => {
+    // 连续空响应视为被限流：进入冷却，避免 40 行搜索把 QQ 接口打爆
+    if (Date.now() < qqCooldownUntil) return '';
     try {
       const resp = await request('https://u.y.qq.com/cgi-bin/musicu.fcg', {
         method: 'POST',
@@ -293,7 +358,11 @@ async function getCover(song) {
       });
       const j = parseJSON(resp && resp.body);
       const list = (j && j.req && j.req.data && j.req.data.body && j.req.data.body.song && j.req.data.body.song.list) || [];
-      if (!list.length) return '';
+      if (!list.length) {
+        if (++qqFailStreak >= 6) qqCooldownUntil = Date.now() + 5 * 60 * 1000;
+        return '';
+      }
+      qqFailStreak = 0;
       const singerOf = s => (s.singer || []).map(a => String(a.name || '')).join('/');
       const hit = list.find(s => String(s.name || '').trim().toLowerCase() === lower
         && (!artist || singerOf(s).includes(artist)))
@@ -312,26 +381,35 @@ async function getCover(song) {
     url = await qqOfficialCover();
   }
   if (!url) {
-    let urls = await probe(['tx', 'wy', 'kw', 'kg']);
-    url = urls.find(Boolean) || '';
-    if (!url) url = await ncmProbe();
+    // 音源渠道与网易官方并行探测（优先级：音源 tx/wy/kw/kg > 网易官方），再不行才用咪咕
+    const [urls, ncmUrl] = await Promise.all([probe(['tx', 'wy', 'kw', 'kg']), ncmProbe()]);
+    url = urls.find(Boolean) || ncmUrl;
     if (!url) {
-      urls = await probe(['mg']);
-      url = urls.find(Boolean) || '';
+      const mgUrls = await probe(['mg']);
+      url = mgUrls.find(Boolean) || '';
     }
   }
   if (!url) {
-    // 首轮全失败（网络抖动/风控）：短暂等待后再重试一轮
+    // 首轮全失败（网络抖动/风控）：短暂等待后再并行重试一轮
     await new Promise(r => setTimeout(r, 300));
     url = await qqOfficialCover();
     if (!url) {
-      let urls = await probe(['tx', 'wy', 'kw', 'kg', 'mg']);
-      url = urls.find(Boolean) || '';
-      if (!url) url = await ncmProbe();
+      const [urls, ncmUrl] = await Promise.all([probe(['tx', 'wy', 'kw', 'kg', 'mg']), ncmProbe()]);
+      url = urls.find(Boolean) || ncmUrl;
     }
   }
-  if (url) coverCache.set(key, url);
+  if (url) {
+    coverCache.set(key, url);
+    missCache.delete(key);
+    persistCoverCache(); // 落盘：下次启动/再次搜索直接命中，0ms 出图
+  } else {
+    missCache.set(key, Date.now() + (force ? 2 * 60 * 1000 : MISS_TTL));
+  }
   return url;
+  })();
+  pendingCovers.set(key, coverTask);
+  try { return await coverTask; }
+  finally { pendingCovers.delete(key); }
 }
 
 module.exports = { getLyric, getCover, normalizeCover, yrcToLrc };
