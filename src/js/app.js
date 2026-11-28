@@ -295,7 +295,12 @@ const App = (() => {
         const grid = $('#treasureGrid');
         if (!grid) return;
         grid.innerHTML = '<div class="loading-small">加载中...</div>';
-        const pls = await MusicAPI.treasurePlaylists(10, treasureOffset);
+        let pls = [];
+        // 启动初期接口未就绪会拿不到数据，自动重试 3 次（间隔 3s）
+        for (let i = 0; i < 3 && !pls.length; i++) {
+          if (i) await new Promise(r => setTimeout(r, 3000));
+          pls = await MusicAPI.treasurePlaylists(10, treasureOffset).catch(() => []);
+        }
         if (!pls.length) {
           grid.innerHTML = '<div class="empty-state">歌单加载失败，请点右上角刷新重试</div>';
           return;
@@ -863,7 +868,7 @@ const App = (() => {
       <div class="profile-card">
         <h3>ℹ️ 关于软件</h3>
         <div class="about-row"><span class="about-label">软件名称</span><b>AX Music</b></div>
-        <div class="about-row"><span class="about-label">版本</span><b>v2.0.7</b></div>
+        <div class="about-row"><span class="about-label">版本</span><b>v2.0.8</b></div>
         <div class="about-row"><span class="about-label">软件作用</span><b>本地音乐播放器：多平台搜索播放、歌词与封面、个性化推荐、沉浸式漫游</b></div>
         <div class="about-row"><span class="about-label">作者</span><b>by 东风敬我桂花酒</b></div>
         <div class="about-row"><span class="about-label">开源许可</span><b>Apache License 2.0</b></div>
@@ -1046,6 +1051,14 @@ const App = (() => {
     }
     resultBox.innerHTML = `<div class="loading-small">正在${sourceLabel(currentSearchSource)}搜索「${esc(keyword)}」...</div>`;
 
+    // 命中缓存：立即渲染上次成功的结果（视图往返/重复搜索秒出，不再重复请求音源，避免限流）
+    const cachedHits = searchResultCache.get(cacheKey);
+    if (cachedHits && cachedHits.length && searchToken === lastSearchToken) {
+      lastSearchResults = cachedHits;
+      renderSearchList(cachedHits, resultBox);
+      return;
+    }
+
     try {
       // 最多尝试 3 次（网络/风控抖动常是瞬时的），间隔递增；已过期的结果直接丢弃
       let songs = [];
@@ -1073,15 +1086,7 @@ const App = (() => {
         if (rb) rb.addEventListener('click', () => doSearch(currentSearchKeyword, currentSearchSource));
         return;
       }
-      resultBox.innerHTML = `
-        <div class="lx-song-list">
-          <div class="list-header lx-header"><span>#</span><span>歌曲名</span><span>艺术家</span><span>专辑名</span><span>时长</span></div>
-          ${songs.map((s, i) => lxSongRowHTML(s, i)).join('')}
-        </div>`;
-      bindSongRows(songs);
-      // 封面补齐 + 校正（不阻塞列表显示）：
-      // 1) 无封面 → 跨平台补齐；2) 有封面 → 后台用网易云准确专辑图校正源站错图
-      enrichSearchCovers(songs, resultBox);
+      renderSearchList(songs, resultBox);
     } catch (e) {
       resultBox.innerHTML = `<div class="empty-state"><h3>搜索失败</h3><p>${esc(e.message || '网络异常')}</p>
         <button class="mini-btn" id="searchRetryBtn" style="margin-top:10px">重试搜索</button></div>`;
@@ -1093,6 +1098,18 @@ const App = (() => {
   function sourceLabel(id) {
     const s = SEARCH_SOURCES.find(x => x.id === id);
     return s ? s.label : '聚合大会';
+  }
+
+  /** 渲染搜索结果列表 + 封面补齐/校正（不阻塞列表显示） */
+  function renderSearchList(songs, resultBox) {
+    resultBox.innerHTML = `
+      <div class="lx-song-list">
+        <div class="list-header lx-header"><span>#</span><span>歌曲名</span><span>艺术家</span><span>专辑名</span><span>时长</span></div>
+        ${songs.map((s, i) => lxSongRowHTML(s, i)).join('')}
+      </div>`;
+    bindSongRows(songs);
+    // 1) 无封面 → 跨平台补齐；2) 有封面 → 后台用网易云准确专辑图校正源站错图
+    enrichSearchCovers(songs, resultBox);
   }
 
   /* ---------- 歌曲详情（点封面进入，大封面 + 歌词） ---------- */
