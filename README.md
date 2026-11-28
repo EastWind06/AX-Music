@@ -2,14 +2,14 @@
 
 简洁好用的桌面音乐播放器，带个性化推荐播放。
 
-![版本](https://img.shields.io/badge/版本-v2.0.14-blue) ![平台](https://img.shields.io/badge/平台-Windows-lightgrey) ![协议](https://img.shields.io/badge/许可-Apache--2.0-green)
+![版本](https://img.shields.io/badge/版本-v2.0.15-blue) ![平台](https://img.shields.io/badge/平台-Windows-lightgrey) ![协议](https://img.shields.io/badge/许可-Apache--2.0-green)
 
 ## 下载
 
 | 文件 | 说明 |
 |---|---|
-| [AX-Music-2.0.14-Setup.exe](https://github.com/EastWind06/AX-Music/releases/download/v2.0.14/AX-Music-2.0.14-Setup.exe) | 安装版（推荐） |
-| [AX-Music-2.0.14-win64.zip](https://github.com/EastWind06/AX-Music/releases/download/v2.0.14/AX-Music-2.0.14-win64.zip) | 免安装绿色版 |
+| [AX-Music-2.0.15-Setup.exe](https://github.com/EastWind06/AX-Music/releases/download/v2.0.15/AX-Music-2.0.15-Setup.exe) | 安装版（推荐） |
+| [AX-Music-2.0.15-win64.zip](https://github.com/EastWind06/AX-Music/releases/download/v2.0.15/AX-Music-2.0.15-win64.zip) | 免安装绿色版 |
 
 > 其他版本请前往 [Releases](https://github.com/EastWind06/AX-Music/releases) 页面下载。
 
@@ -18,9 +18,8 @@
 - **发现**：每日热歌榜、新歌大赏，点击进入歌单详情页
 - **推荐**：根据你的听歌口味生成专属日推，听得越多越懂你
 - **搜索**：多平台聚合搜索 + 联想词，可切换「单曲 / 歌单」两种结果
-- **歌单收藏**：搜到别人做的好歌单，一键整份收藏进「我的歌单」
-- **歌词字幕**：酷狗风格大字字幕，当前句逐字扫光，滚轮翻阅、双击跳转
-- **听歌识曲**：对着麦克风录 8 秒，自动识别是什么歌并直接播放
+- **歌单搜索**：网易云 / QQ 音乐 / 酷狗音乐三个平台都能搜，一键整份收藏进「我的歌单」
+- **桌面歌词**：独立透明悬浮窗，两行显示，当前句逐字扫光，可拖到任意位置、可锁定穿透
 - **主题**：珊瑚、晴空、竹青、紫鸢、暖阳、暗夜六套配色，即时切换并记住
 - **播放**：歌词同步滚动、可拖动/点击跳转、封面取色背景、播放列表
 - **我的歌单**：新建空歌单后，在任意歌曲上点「加入歌单」逐首收藏，支持重命名、移除、播放
@@ -31,7 +30,7 @@
 1. 下载并安装，首次启动同意用户协议即可使用
 2. **本软件不附带任何音源**，需自行导入洛雪格式的 `.js` 音源脚本：
    - 打开软件 → 侧边栏底部点击音源图标 → 「音源管理与导入」→ 导入脚本
-3. 听歌识曲需要填一次识别服务的免费 Token（左侧麦克风图标 → 页面内填写，仅存本机）
+3. 桌面歌词：点播放栏右侧的歌词按钮开启，按住歌词拖动即可换位置；`Ctrl+Alt+L` 锁定/解锁（锁定后鼠标可穿透，不挡桌面操作）
 4. 收藏、播放记录、导入的音源均保存在本机 `%APPDATA%\AX Music`
 
 ## 声明

@@ -1,0 +1,146 @@
+/**
+ * 桌面歌词窗口：两行滚动（当前句逐字扫光 + 下一句）
+ * 时间轴由主界面推送，这里按本地时钟平滑外推，保证扫光连续
+ */
+(() => {
+  const $ = s => document.querySelector(s);
+  const body = document.body;
+  const curRow = $('#dlCurRow');
+  const curBase = $('#dlCurBase');
+  const curFill = $('#dlCurFill');
+  const nextTxt = $('#dlNextTxt');
+
+  let lines = [];          // [{ t: 秒, s: 文本 }]
+  let baseTime = 0;
+  let baseAt = performance.now();
+  let playing = false;
+  let idx = -2;
+  let lastCur = null;
+  let fontSize = Number(localStorage.getItem('ax-dl-size')) || 38;
+  let locked = false;
+
+  const cvs = document.createElement('canvas');
+  const ctx = cvs.getContext('2d');
+
+  function measure(text, size) {
+    ctx.font = '800 ' + size + 'px "PingFang SC","Microsoft YaHei",system-ui,sans-serif';
+    return ctx.measureText(text).width;
+  }
+
+  /** 长句自动缩字号，保证一行放得下 */
+  function fitSize(text) {
+    const avail = Math.max(140, window.innerWidth - 60);
+    const w = measure(text, fontSize);
+    if (w > avail) return Math.max(19, Math.floor(fontSize * (avail / w)));
+    return fontSize;
+  }
+
+  function estTime() {
+    return playing ? baseTime + (performance.now() - baseAt) / 1000 : baseTime;
+  }
+
+  /** 间奏/空白行时沿用上一句，避免歌词突然消失 */
+  function textAt(i) {
+    return (lines[i] && lines[i].s && lines[i].s.trim()) ? lines[i].s : '';
+  }
+  function lastBefore(i) {
+    for (let k = Math.min(i, lines.length - 1); k >= 0; k--) {
+      const t = textAt(k);
+      if (t) return t;
+    }
+    return '';
+  }
+  function nextAfter(i) {
+    for (let k = i + 1; k < lines.length; k++) {
+      const t = textAt(k);
+      if (t) return t;
+    }
+    return '';
+  }
+
+  function renderLines(force) {
+    const cur = textAt(idx) || lastBefore(idx);
+    const nxt = nextAfter(idx);
+    const text = cur || (lines.length ? '♪' : '暂无歌词');
+    const size = fitSize(text);
+    curRow.style.fontSize = size + 'px';
+    if (force || text !== lastCur) {
+      curBase.textContent = text;
+      curFill.textContent = text;
+      lastCur = text;
+      curRow.classList.remove('anim');
+      void curRow.offsetWidth;
+      curRow.classList.add('anim');
+    }
+    nextTxt.textContent = nxt;
+  }
+
+  function tick() {
+    const t = estTime();
+    let n = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].t <= t + 0.12) n = i; else break;
+    }
+    if (n !== idx) { idx = n; renderLines(); }
+    if (n >= 0) {
+      const st = lines[n].t;
+      const nx = lines[n + 1] ? lines[n + 1].t : st + 4;
+      const span = Math.max(0.6, nx - st);
+      const p = Math.min(100, Math.max(0, ((t - st) / span) * 100));
+      curRow.style.setProperty('--p', p.toFixed(1) + '%');
+    }
+    requestAnimationFrame(tick);
+  }
+
+  /** 主界面每 250ms 推一次：时间以主界面为准，但保持本地连续性避免扫光跳动 */
+  window.melody.onLyricState(s => {
+    if (!s) return;
+    const est = estTime();
+    const incoming = Number(s.time) || 0;
+    const now = performance.now();
+    if (Math.abs(est - incoming) > 0.25) baseAt = now;
+    else baseAt = now - (est - incoming) * 1000;
+    baseTime = incoming;
+
+    playing = !!s.playing;
+    body.classList.toggle('playing', playing);
+    body.classList.toggle('idle', !playing);
+
+    const next = Array.isArray(s.lines) ? s.lines : [];
+    const changed = next.length !== lines.length ||
+      (next[0] && lines[0] && next[0].t !== lines[0].t);
+    if (changed) {
+      lines = next;
+      idx = -2;
+      renderLines(true);
+    }
+  });
+
+  window.melody.onLyricLock(on => {
+    locked = !!on;
+    body.classList.toggle('locked', locked);
+  });
+
+  function setSize(v) {
+    fontSize = Math.max(22, Math.min(64, v));
+    localStorage.setItem('ax-dl-size', String(fontSize));
+    lastCur = null;
+    renderLines(true);
+  }
+
+  document.addEventListener('click', e => {
+    const btn = e.target.closest('[data-cmd]');
+    if (!btn) return;
+    const cmd = btn.dataset.cmd;
+    if (cmd === 'font-') return setSize(fontSize - 2);
+    if (cmd === 'font+') return setSize(fontSize + 2);
+    window.melody.lyricCmd(cmd);
+  });
+
+  // 首次出现给一次位置/锁定提示
+  body.classList.add('hint');
+  setTimeout(() => body.classList.remove('hint'), 5000);
+
+  renderLines(true);
+  requestAnimationFrame(tick);
+})();

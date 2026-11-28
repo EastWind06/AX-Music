@@ -121,18 +121,59 @@ const MusicAPI = (() => {
     } catch (e) { return []; }
   }
 
-  /** 搜索歌单 */
-  async function searchPlaylists(keyword, limit = 20) {
+  /** QQ / 酷狗 歌单歌曲 → 播放器统一结构（播放时仍由音源脚本按歌名+歌手匹配） */
+  function normalizeForeignSong(raw) {
+    if (!raw || !raw.title) return null;
+    const artist = raw.artist || '';
+    return {
+      id: raw.id,
+      songId: raw.id,
+      title: raw.title,
+      artists: String(artist).split(/[、&/]/).map(x => x.trim()).filter(Boolean),
+      artist,
+      album: raw.album || '',
+      cover: raw.cover || '',
+      duration: raw.duration || 0,
+      tags: inferTags(raw.title, raw.album || ''),
+      source: raw.source || 'wy',
+      fileHash: raw.source === 'kg' ? (raw.songmid || raw.id) : '',
+      songmid: raw.source === 'tx' ? raw.id : '',
+      online: true
+    };
+  }
+
+  /** 歌单搜索缓存：QQ 接口对高频请求会限流，短时间内复用结果，避免反复触发 */
+  const plSearchCache = new Map();
+
+  /** 搜索歌单：platform = wy（网易云）| tx（QQ 音乐）| kg（酷狗音乐） */
+  async function searchPlaylists(keyword, limit = 20, platform = 'wy') {
+    if (platform === 'tx' || platform === 'kg') {
+      const ck = platform + '|' + String(keyword).trim().toLowerCase();
+      const hit = plSearchCache.get(ck);
+      // 有结果缓存 5 分钟；空结果只缓存 20 秒，避免限流时反复打接口
+      if (hit && Date.now() - hit.at < (hit.list.length ? 5 * 60 * 1000 : 20000)) return hit.list;
+      let list = [];
+      for (let attempt = 0; attempt < 2 && !list.length; attempt++) {
+        if (attempt) await new Promise(r => setTimeout(r, 1200));
+        try {
+          const res = await window.melody.playlistSearch(keyword, platform, limit);
+          if (res && res.ok && Array.isArray(res.list)) list = res.list;
+        } catch (e) { /* 接口异常时返回空，由界面提示 */ }
+      }
+      plSearchCache.set(ck, { at: Date.now(), list });
+      return list;
+    }
     try {
       const res = await call('/search', { keywords: keyword, limit, type: 1000 });
       if (res.code === 200 && res.result && res.result.playlists) {
         return res.result.playlists.map(p => ({
           id: p.id, name: p.name, cover: p.coverImgUrl,
-          description: p.description, count: p.trackCount, playCount: p.playCount
+          description: p.description, count: p.trackCount, playCount: p.playCount,
+          platform: 'wy'
         }));
       }
     } catch (e) { /* 回落 */ }
-    return DemoLibrary.getPlaylists().filter(p => p.name.includes(keyword));
+    return DemoLibrary.getPlaylists().filter(p => p.name.includes(keyword)).map(p => ({ ...p, platform: 'wy' }));
   }
 
   /** 推荐歌单（发现页） */
@@ -197,8 +238,22 @@ const MusicAPI = (() => {
     return list;
   }
 
-  /** 歌单详情（歌曲列表） */
-  async function playlistDetail(id) {
+  /** 歌单详情（歌曲列表）：platform 为 tx / kg 时走内置多平台抓取 */
+  async function playlistDetail(id, platform) {
+    if (platform === 'tx' || platform === 'kg') {
+      try {
+        const d = await window.melody.playlistDetail(id, platform);
+        if (d && Array.isArray(d.songs) && d.songs.length) {
+          return {
+            name: d.name || '歌单',
+            cover: d.cover || '',
+            description: d.description || '',
+            songs: d.songs.map(normalizeForeignSong).filter(Boolean)
+          };
+        }
+      } catch (e) { /* 忽略，交给上层提示 */ }
+      return { name: '', cover: '', description: '', songs: [] };
+    }
     if (String(id).startsWith('demo-')) {
       const pl = DemoLibrary.getPlaylists().find(p => p.id === id);
       return { name: pl ? pl.name : '演示歌单', cover: pl ? pl.cover : '', description: pl ? pl.description : '', songs: DemoLibrary.getPlaylistSongs(id) };
@@ -357,6 +412,7 @@ const MusicAPI = (() => {
     // 第一次：用歌曲自带信息直接请求
     const musicInfo = buildInfo(song);
     if (song.fileHash) musicInfo.hash = song.fileHash;
+    if (song.songmid) musicInfo.songmid = song.songmid;
     let r = await requestUrlOnce(src, musicInfo, type);
     if (r.ok) return r.url;
 

@@ -48,8 +48,23 @@ contextBridge.exposeInMainWorld('melody', {
   searchMulti: (keyword, source, limit) => ipcRenderer.invoke('search:multi', { keyword, source, limit }),
   searchSources: () => ipcRenderer.invoke('search:sources'),
 
-  // 听歌识曲：把录音（base64）交给主进程上传识别，绕过页面跨域限制
-  recognizeAudio: (base64, mime, token) => ipcRenderer.invoke('audio:recognize', { base64, mime, token }),
+  // 歌单多平台（QQ 音乐 / 酷狗音乐）
+  playlistSearch: (keyword, platform, limit) => ipcRenderer.invoke('playlist:search', { keyword, platform, limit }),
+  playlistDetail: (id, platform) => ipcRenderer.invoke('playlist:detail', { id, platform }),
+
+  // 桌面歌词窗口
+  lyricOpen: () => ipcRenderer.invoke('lyric:open'),
+  lyricClose: () => ipcRenderer.invoke('lyric:close'),
+  lyricStatus: () => ipcRenderer.invoke('lyric:status'),
+  /** 主界面 → 歌词窗口：歌词行、进度、歌曲信息 */
+  lyricSync: (state) => ipcRenderer.send('lyric:sync', state),
+  /** 歌词窗口 → 主界面：播放控制指令 */
+  lyricCmd: (cmd) => ipcRenderer.send('lyric:cmd', cmd),
+  onLyricState: (cb) => ipcRenderer.on('lyric:state', (e, s) => cb(s)),
+  onLyricCmd: (cb) => ipcRenderer.on('lyric:cmd', (e, c) => cb(c)),
+  onLyricLock: (cb) => ipcRenderer.on('lyric:lock', (e, on) => cb(on)),
+  onLyricOpened: (cb) => ipcRenderer.on('lyric:opened', () => cb()),
+  onLyricClosed: (cb) => ipcRenderer.on('lyric:closed', () => cb()),
 
   // 外部链接
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url)

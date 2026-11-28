@@ -2,7 +2,7 @@
  * AX Music - Electron 主进程
  * 负责：窗口管理、在线音源服务、用户数据持久化、IPC 桥接
  */
-const { app, BrowserWindow, ipcMain, Menu, shell, Tray, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, shell, Tray, dialog, globalShortcut } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -258,18 +258,279 @@ function createWindow() {
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
+/* ---------------- 桌面歌词（透明置顶 · 可拖动） ---------------- */
+let lyricWindow = null;
+let lastLyricState = null;
+let lyricBoundsTimer = null;
+let lyricLocked = false;
+const LYRIC_BOUNDS_FILE = path.join(app.getPath('userData'), 'lyric-window.json');
+
+function readLyricBounds() {
+  try {
+    const b = JSON.parse(fs.readFileSync(LYRIC_BOUNDS_FILE, 'utf8'));
+    if (b && Number.isFinite(b.x) && Number.isFinite(b.y)) return b;
+  } catch (e) { /* 首次运行没有记录 */ }
+  return null;
+}
+/** 保存的位置是否还在当前显示器范围内（拔掉副屏后避免歌词跑到看不见的地方） */
+function boundsOnScreen(b) {
+  try {
+    const { screen } = require('electron');
+    return screen.getAllDisplays().some(d => {
+      const a = d.workArea;
+      return b.x >= a.x - 40 && b.x <= a.x + a.width - 200 && b.y >= a.y - 20 && b.y <= a.y + a.height - 60;
+    });
+  } catch (e) { return false; }
+}
+
+function saveLyricBounds() {
+  if (!lyricWindow || lyricWindow.isDestroyed()) return;
+  const b = lyricWindow.getBounds();
+  try { fs.writeFileSync(LYRIC_BOUNDS_FILE, JSON.stringify({ x: b.x, y: b.y })); } catch (e) { /* 忽略 */ }
+}
+
+function createLyricWindow() {
+  if (lyricWindow && !lyricWindow.isDestroyed()) { lyricWindow.showInactive(); return lyricWindow; }
+  const { screen } = require('electron');
+  const wa = screen.getPrimaryDisplay().workArea;
+  const W = 900, H = 178;
+  const raw = readLyricBounds();
+  const saved = raw && boundsOnScreen(raw) ? raw : null;
+  // 首次出现放在任务栏上方居中，之后沿用用户拖动的位置
+  const x = saved ? saved.x : Math.round(wa.x + (wa.width - W) / 2);
+  const y = saved ? saved.y : Math.round(wa.y + wa.height - H - 92);
+  lyricWindow = new BrowserWindow({
+    width: W, height: H, x, y,
+    frame: false, transparent: true, backgroundColor: '#00000000',
+    resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
+    skipTaskbar: true, hasShadow: false, alwaysOnTop: true, show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+  // screen-saver 层级：全屏游戏/视频之上也能看见
+  lyricWindow.setAlwaysOnTop(true, 'screen-saver');
+  lyricWindow.loadFile(path.join(__dirname, 'src', 'lyric.html'));
+  lyricWindow.once('ready-to-show', () => {
+    if (!lyricWindow || lyricWindow.isDestroyed()) return;
+    lyricWindow.showInactive();
+    if (lastLyricState) lyricWindow.webContents.send('lyric:state', lastLyricState);
+    // 从托盘菜单打开时主界面并不知道，通知它开始推送歌词
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('lyric:opened');
+  });
+  lyricWindow.on('moved', () => {
+    clearTimeout(lyricBoundsTimer);
+    lyricBoundsTimer = setTimeout(saveLyricBounds, 400);
+  });
+  lyricWindow.on('closed', () => {
+    lyricWindow = null;
+    lyricLocked = false;
+    refreshTrayMenu();
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('lyric:closed');
+  });
+  refreshTrayMenu();
+  return lyricWindow;
+}
+
+function closeLyricWindow() {
+  if (lyricWindow && !lyricWindow.isDestroyed()) lyricWindow.destroy();
+  lyricWindow = null;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('lyric:closed');
+}
+
+/** 锁定 = 鼠标穿透（不挡桌面操作），解锁用 Ctrl+Alt+L 或托盘菜单 */
+function setLyricLock(on) {
+  lyricLocked = !!on;
+  if (lyricWindow && !lyricWindow.isDestroyed()) {
+    lyricWindow.setIgnoreMouseEvents(lyricLocked, { forward: true });
+    lyricWindow.webContents.send('lyric:lock', lyricLocked);
+  }
+  refreshTrayMenu();
+}
+
+/* ---------------- 歌单多平台抓取（QQ 音乐 / 酷狗音乐） ---------------- */
+const UA_PC = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
+const UA_MB = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1';
+
+/** 简单 GET → JSON（走系统代理，自带超时与失败兜底） */
+function httpJson(url, headers, timeout = 12000) {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = v => { if (!done) { done = true; resolve(v); } };
+    try {
+      const { net } = require('electron');
+      const req = net.request({ method: 'GET', url, redirect: 'follow' });
+      Object.entries(headers || {}).forEach(([k, v]) => req.setHeader(k, v));
+      const timer = setTimeout(() => { try { req.abort(); } catch (e) { /* 已结束 */ } finish(null); }, timeout);
+      req.on('response', res => {
+        if (process.env.AX_DEBUG_NET) console.log('[netJson]', res.statusCode, String(url).slice(0, 90));
+        const chunks = [];
+        res.on('data', c => chunks.push(c));
+        res.on('end', () => {
+          clearTimeout(timer);
+          const text = Buffer.concat(chunks).toString('utf8');
+          if (process.env.AX_DEBUG_NET) console.log('[netJson] len', text.length, JSON.stringify(text.slice(0, 120)));
+          try { finish(JSON.parse(text)); }
+          catch (e) { finish(null); }
+        });
+      });
+      req.on('error', (e) => { if (process.env.AX_DEBUG_NET) console.log('[netJson] error', e.message, String(url).slice(0, 80)); clearTimeout(timer); finish(null); });
+      req.end();
+    } catch (e) { finish(null); }
+  });
+}
+
+function qqMusicu(req) {
+  const payload = { comm: { ct: 19, cv: 1859, uin: '0' }, req };
+  const url = 'https://u.y.qq.com/cgi-bin/musicu.fcg?data=' + encodeURIComponent(JSON.stringify(payload));
+  return httpJson(url, { 'User-Agent': UA_PC, Referer: 'https://y.qq.com/' });
+}
+
+/** QQ 音乐歌单搜索 */
+async function qqPlaylistSearch(keyword, limit) {
+  const j = await qqMusicu({
+    module: 'music.search.SearchCgiService',
+    method: 'DoSearchForQQMusicDesktop',
+    param: { query: keyword, search_type: 3, num_per_page: limit, page_num: 1 }
+  });
+  const body = j && j.req && j.req.data && j.req.data.body;
+  const list = (body && body.songlist && body.songlist.list) || [];
+  return list.map(p => ({
+    id: String(p.dissid || p.dissId || ''),
+    name: p.dissname || p.title || '未命名歌单',
+    cover: String(p.imgurl || '').replace(/^http:/, 'https:'),
+    description: (p.creator && p.creator.name) ? 'by ' + p.creator.name : '',
+    count: p.song_count || 0,
+    playCount: p.listennum || 0,
+    platform: 'tx'
+  })).filter(p => p.id);
+}
+
+/** QQ 音乐歌单详情 */
+async function qqPlaylistDetail(id) {
+  const j = await qqMusicu({
+    module: 'music.srfDissInfo.aiDissInfo',
+    method: 'uniform_get_Dissinfo',
+    param: { disstid: Number(id) || id, enc_host_uin: '', tag: 1, userinfo: 1, song_begin: 0, song_num: 300 }
+  });
+  const data = (j && j.req && j.req.data) || {};
+  const info = data.dirinfo || {};
+  const songs = (data.songlist || []).map(s => ({
+    id: s.mid || String(s.id || ''),
+    title: s.name || s.title || '',
+    artist: (s.singer || []).map(x => x.name).filter(Boolean).join(' / '),
+    album: (s.album && s.album.name) || '',
+    cover: (s.album && s.album.mid) ? 'https://y.qq.com/music/photo_new/T002R300x300M000' + s.album.mid + '.jpg' : '',
+    duration: (s.interval || 0) * 1000,
+    source: 'tx'
+  })).filter(s => s.title);
+  return {
+    ok: songs.length > 0,
+    name: info.title || '',
+    cover: info.picurl ? String(info.picurl).replace(/^http:/, 'https:') : '',
+    description: info.desc || (info.creator && info.creator.name ? 'by ' + info.creator.name : ''),
+    songs
+  };
+}
+
+/** 酷狗音乐歌单搜索 */
+async function kgPlaylistSearch(keyword, limit) {
+  const url = 'http://mobilecdn.kugou.com/api/v3/search/special?keyword=' + encodeURIComponent(keyword) +
+    '&page=1&pagesize=' + limit + '&showtype=3';
+  const j = await httpJson(url, { 'User-Agent': UA_MB, Referer: 'http://m.kugou.com/' });
+  const list = (j && j.data && j.data.info) || [];
+  return list.map(p => ({
+    id: String(p.specialid || ''),
+    name: p.specialname || '未命名歌单',
+    cover: String(p.imgurl || '').replace('{size}', '240').replace(/^http:/, 'https:'),
+    description: p.nickname ? 'by ' + p.nickname : '',
+    count: p.songcount || 0,
+    playCount: p.playcount || 0,
+    platform: 'kg'
+  })).filter(p => p.id);
+}
+
+/** 酷狗音乐歌单详情（歌曲列表用移动端接口，支持分页；元信息用 plist 接口） */
+async function kgPlaylistDetail(id) {
+  const sid = encodeURIComponent(id);
+  const metaRes = await httpJson('https://m.kugou.com/plist/list/' + sid + '?json=true',
+    { 'User-Agent': UA_MB, Referer: 'https://m.kugou.com/' });
+  const meta = (metaRes && metaRes.info && metaRes.info.list) || {};
+
+  let raw = [];
+  let total = 0;
+  for (let page = 1; page <= 3; page++) {
+    const j = await httpJson('http://mobilecdn.kugou.com/api/v3/special/song?specialid=' + sid +
+      '&page=' + page + '&pagesize=100&version=8000',
+      { 'User-Agent': UA_MB, Referer: 'http://m.kugou.com/' });
+    const info = j && j.data && j.data.info;
+    if (!info || !info.length) break;
+    total = (j.data && j.data.total) || info.length;
+    raw = raw.concat(info);
+    if (raw.length >= Math.min(total, 200)) break;
+  }
+
+  const seen = new Set();
+  const songs = raw.map(s => {
+    // 酷狗返回 filename = "歌手 - 歌名"
+    const fn = String(s.filename || '');
+    const cut = fn.indexOf(' - ');
+    const artist = cut > 0 ? fn.slice(0, cut) : '';
+    const title = cut > 0 ? fn.slice(cut + 3) : fn;
+    return {
+      id: s.hash,
+      title,
+      artist,
+      album: s.album_name || '',
+      cover: '',
+      duration: (s.duration || 0) * 1000,
+      songmid: s.hash,
+      source: 'kg'
+    };
+  }).filter(s => {
+    if (!s.title || !s.id || seen.has(s.id)) return false;
+    seen.add(s.id);
+    return true;
+  });
+
+  return {
+    ok: songs.length > 0,
+    name: meta.specialname || '',
+    cover: String(meta.imgurl || '').replace('{size}', '300').replace(/^http:/, 'https:'),
+    description: (meta.tags || []).map(t => t.tagname).filter(Boolean).join(' · '),
+    songs
+  };
+}
+
 /* ---------------- 系统托盘 ---------------- */
+function refreshTrayMenu() {
+  if (!tray || tray.isDestroyed()) return;
+  const hasLyric = !!(lyricWindow && !lyricWindow.isDestroyed());
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: '显示主界面', click: () => { if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); } } },
+    { type: 'separator' },
+    {
+      label: hasLyric ? (lyricLocked ? '解锁桌面歌词（可拖动）' : '锁定桌面歌词（鼠标穿透）') : '打开桌面歌词',
+      click: () => {
+        if (!hasLyric) { createLyricWindow(); return; }
+        setLyricLock(!lyricLocked);
+      }
+    },
+    { label: '关闭桌面歌词', enabled: hasLyric, click: () => closeLyricWindow() },
+    { type: 'separator' },
+    { label: '退出 AX Music', click: () => { isQuitting = true; app.quit(); } }
+  ]));
+}
+
 function createTray() {
   const icon = path.join(__dirname, 'build', 'icon.png');
   if (!fs.existsSync(icon)) return;
   try {
     tray = new Tray(icon);
     tray.setToolTip('AX Music');
-    tray.setContextMenu(Menu.buildFromTemplate([
-      { label: '显示主界面', click: () => { if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); } } },
-      { type: 'separator' },
-      { label: '退出 AX Music', click: () => { isQuitting = true; app.quit(); } }
-    ]));
+    refreshTrayMenu();
     // 单击托盘图标直接恢复窗口
     tray.on('click', () => { if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); } });
   } catch (e) { console.error('[Tray] 初始化失败:', e.message); }
@@ -292,6 +553,44 @@ function registerIPC() {
   // 同步保存：窗口关闭瞬间使用，保证退出前数据落盘
   ipcMain.on('data:save-sync', (e, data) => { try { writeData(data); } catch (err) {} e.returnValue = true; });
   ipcMain.handle('data:path', () => DATA_FILE);
+
+  /* 桌面歌词：开 / 关 / 状态 / 进度同步 / 控制指令 */
+  ipcMain.handle('lyric:open', () => { createLyricWindow(); return true; });
+  ipcMain.handle('lyric:close', () => { closeLyricWindow(); return true; });
+  ipcMain.handle('lyric:status', () => !!(lyricWindow && !lyricWindow.isDestroyed()));
+  ipcMain.on('lyric:sync', (event, state) => {
+    lastLyricState = state;
+    if (lyricWindow && !lyricWindow.isDestroyed()) lyricWindow.webContents.send('lyric:state', state);
+  });
+  ipcMain.on('lyric:cmd', (event, cmd) => {
+    if (cmd === 'close') { closeLyricWindow(); return; }
+    if (cmd === 'lock') { setLyricLock(!lyricLocked); return; }
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('lyric:cmd', cmd);
+  });
+
+  /* 歌单多平台（QQ 音乐 / 酷狗音乐） */
+  ipcMain.handle('playlist:search', async (event, { keyword, platform, limit }) => {
+    try {
+      const kw = String(keyword || '').trim();
+      const n = Math.max(1, Math.min(50, Number(limit) || 24));
+      if (!kw) return { ok: false, list: [] };
+      if (platform === 'tx') return { ok: true, list: await qqPlaylistSearch(kw, n) };
+      if (platform === 'kg') return { ok: true, list: await kgPlaylistSearch(kw, n) };
+      return { ok: false, list: [] };
+    } catch (err) {
+      return { ok: false, list: [], error: err.message };
+    }
+  });
+  ipcMain.handle('playlist:detail', async (event, { id, platform }) => {
+    try {
+      if (!id) return { ok: false, songs: [] };
+      if (platform === 'tx') return await qqPlaylistDetail(id);
+      if (platform === 'kg') return await kgPlaylistDetail(id);
+      return { ok: false, songs: [] };
+    } catch (err) {
+      return { ok: false, songs: [], error: err.message };
+    }
+  });
 
   ipcMain.handle('api:status', () => !!musicApi);
 
@@ -486,68 +785,6 @@ function registerIPC() {
     return SA.SOURCE_NAMES;
   });
 
-  /* 听歌识曲：录音上传识别（主进程发起，自动走系统代理，无跨域问题） */
-  ipcMain.handle('audio:recognize', async (event, { base64, mime, token }) => {
-    const tk = String(token || process.env.AX_AUDD_TOKEN || '').trim();
-    if (!tk) return { ok: false, code: 'no-token', error: '未配置识别服务 Token' };
-    if (!base64) return { ok: false, code: 'no-audio', error: '没有录音数据' };
-    let buf;
-    try { buf = Buffer.from(String(base64).replace(/^data:[^,]+,/, ''), 'base64'); }
-    catch (e) { return { ok: false, code: 'bad-audio', error: '录音数据异常' }; }
-    if (buf.length < 2000) return { ok: false, code: 'too-short', error: '录音太短，请重新录制' };
-
-    const boundary = '----AXMusicBoundary' + Date.now().toString(16);
-    const head = (name, val) => Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${val}\r\n`);
-    const parts = [
-      head('api_token', tk),
-      head('return', 'apple_music,spotify'),
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="audio"; filename="ax-sample.webm"\r\nContent-Type: ${mime || 'audio/webm'}\r\n\r\n`),
-      buf,
-      Buffer.from(`\r\n--${boundary}--\r\n`)
-    ];
-    const bodyBuf = Buffer.concat(parts);
-
-    return await new Promise(resolve => {
-      let done = false;
-      const finish = v => { if (!done) { done = true; resolve(v); } };
-      try {
-        const { net } = require('electron');
-        const req = net.request({ method: 'POST', url: 'https://api.audd.io/', redirect: 'follow' });
-        req.setHeader('Content-Type', `multipart/form-data; boundary=${boundary}`);
-        // Content-Length 交给 Chromium 自动计算，手动设置会触发 ERR_INVALID_ARGUMENT
-        const timer = setTimeout(() => { try { req.abort(); } catch (e) {} finish({ ok: false, code: 'timeout', error: '识别超时，请检查网络或代理' }); }, 30000);
-        req.on('response', res => {
-          let data = '';
-          res.on('data', chunk => { data += chunk.toString('utf8'); });
-          res.on('end', () => {
-            clearTimeout(timer);
-            let j = null;
-            try { j = JSON.parse(data); } catch (e) {}
-            if (!j) return finish({ ok: false, code: 'bad-response', error: '识别服务返回异常' });
-            if (j.status === 'success' && j.result) {
-              const r = j.result;
-              return finish({
-                ok: true,
-                result: {
-                  title: r.title || '', artist: r.artist || '', album: r.album || '',
-                  cover: (r.apple_music && r.apple_music.artwork && r.apple_music.artwork.url) || '',
-                  timecode: r.timecode || '', songLink: r.song_link || ''
-                }
-              });
-            }
-            if (j.status === 'success') return finish({ ok: false, code: 'no-match', error: '没有听出来是哪首歌' });
-            finish({ ok: false, code: 'service', error: (j.error && (j.error.error_message || j.error.message)) || '识别失败' });
-          });
-        });
-        req.on('error', e => { clearTimeout(timer); finish({ ok: false, code: 'network', error: e.message }); });
-        req.write(bodyBuf);
-        req.end();
-      } catch (e) {
-        finish({ ok: false, code: 'exception', error: e.message });
-      }
-    });
-  });
-
   // 把 URL 路径风格映射到 NeteaseCloudMusicApi 的函数名
   const PATH_MAP = {
     '/search': 'search',
@@ -599,17 +836,18 @@ function registerIPC() {
 app.whenReady().then(async () => {
   ensureDataDir();
   migrateSourceSettings();
-  // 听歌识曲需要麦克风：放行 media 权限
-  try {
-    const { session } = require('electron');
-    session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => callback(true));
-    session.defaultSession.setPermissionCheckHandler(() => true);
-  } catch (e) {}
   registerIPC();
   startMusicApi();
   startLxSource();
   createWindow();
   createTray();
+  // 桌面歌词锁定/解锁快捷键（锁定后鼠标穿透，靠它或托盘菜单解开）
+  try {
+    globalShortcut.register('CommandOrControl+Alt+L', () => {
+      if (lyricWindow && !lyricWindow.isDestroyed()) setLyricLock(!lyricLocked);
+      else createLyricWindow();
+    });
+  } catch (e) { /* 快捷键被占用时忽略 */ }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -628,4 +866,7 @@ ipcMain.handle('app:quit', () => {
 
 // 系统级退出（任务管理器/托盘菜单）时放行窗口关闭
 app.on('before-quit', () => { isQuitting = true; });
-app.on('will-quit', () => { if (tray && !tray.isDestroyed()) tray.destroy(); });
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  if (tray && !tray.isDestroyed()) tray.destroy();
+});

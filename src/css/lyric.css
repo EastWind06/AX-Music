@@ -1,0 +1,142 @@
+/* AX Music · 桌面歌词（透明悬浮窗，无背景） */
+:root { --dl-accent: #2ee6a8; }
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+body {
+  font-family: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", system-ui, sans-serif;
+  -webkit-user-select: none; user-select: none;
+  cursor: default;
+  color: #fff;
+}
+
+.dl {
+  position: relative;
+  width: 100%; height: 100%;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  padding: 0 24px 30px;
+  -webkit-app-region: drag;          /* 整块可拖动 */
+}
+body.locked .dl { -webkit-app-region: no-drag; }
+
+.dl-lines {
+  width: 100%;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 10px;
+}
+.dl-row { max-width: 100%; text-align: center; line-height: 1.24; }
+.dl-txt { position: relative; display: inline-block; white-space: nowrap; }
+
+/* 当前句：白色底字 + 已唱部分彩色扫光 */
+.dl-cur .dl-base,
+.dl-cur .dl-fill {
+  font-weight: 800;
+  letter-spacing: .6px;
+  color: #fff;
+}
+/* 阴影只画在底字上：填充层若也画阴影，会盖在底字上把整行压成灰的。
+   四向硬描边 + 柔和外阴影：深色/浅色壁纸上都能看清（同酷狗桌面歌词） */
+.dl-cur .dl-base {
+  text-shadow:
+    -2px 0 0 rgba(0, 0, 0, .5), 2px 0 0 rgba(0, 0, 0, .5),
+    0 -2px 0 rgba(0, 0, 0, .5), 0 2px 0 rgba(0, 0, 0, .5),
+    -1.5px -1.5px 0 rgba(0, 0, 0, .5), 1.5px -1.5px 0 rgba(0, 0, 0, .5),
+    -1.5px 1.5px 0 rgba(0, 0, 0, .5), 1.5px 1.5px 0 rgba(0, 0, 0, .5),
+    0 4px 12px rgba(0, 0, 0, .45);
+}
+.dl-fill {
+  position: absolute; left: 0; top: 0;
+  white-space: nowrap;
+  color: transparent;
+  background-image: linear-gradient(90deg,
+    var(--dl-accent) 0 var(--p, 0%),
+    transparent var(--p, 0%));
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+  /* 关键：填充层不能用 text-shadow（会盖在底字上把整行压暗），
+     改用 drop-shadow 只在外缘补一圈阴影，浅色桌面也看得清 */
+  text-shadow: none;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, .55)) drop-shadow(0 2px 3px rgba(0, 0, 0, .4));
+  pointer-events: none;
+}
+
+/* 下一句：更小、略淡 */
+.dl-next {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: .5px;
+  color: rgba(255, 255, 255, .94);
+  text-shadow:
+    -1.5px 0 0 rgba(0, 0, 0, .45), 1.5px 0 0 rgba(0, 0, 0, .45),
+    0 -1.5px 0 rgba(0, 0, 0, .45), 0 1.5px 0 rgba(0, 0, 0, .45),
+    0 3px 10px rgba(0, 0, 0, .4);
+  opacity: .96;
+}
+.dl-next:empty { display: none; }
+
+/* 换句动效 */
+.dl-cur.anim .dl-txt { animation: dlIn .3s cubic-bezier(.2, .8, .3, 1); }
+@keyframes dlIn {
+  from { opacity: .15; transform: translateY(7px); }
+  to   { opacity: 1; transform: none; }
+}
+
+body.idle .dl-cur { opacity: .62; }
+
+/* 控制条：悬停出现 */
+.dl-tools {
+  position: absolute; left: 50%; bottom: 4px;
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: 2px;
+  padding: 3px 6px;
+  border-radius: 15px;
+  background: rgba(14, 16, 20, .66);
+  border: 1px solid rgba(255, 255, 255, .1);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+  backdrop-filter: blur(16px);
+  opacity: 0; transition: opacity .18s;
+  -webkit-app-region: no-drag;
+}
+body:hover .dl-tools, .dl-tools:focus-within { opacity: 1; }
+
+.dl-btn {
+  width: 27px; height: 27px;
+  border: none; background: transparent;
+  color: rgba(255, 255, 255, .78);
+  border-radius: 9px;
+  display: grid; place-items: center;
+  cursor: pointer; transition: background .15s, color .15s;
+  padding: 0;
+}
+.dl-btn:hover { background: rgba(255, 255, 255, .16); color: #fff; }
+.dl-play { color: #fff; }
+.dl-close:hover { background: rgba(244, 63, 94, .85); color: #fff; }
+.dl-txt-btn { font-size: 11px; font-weight: 700; letter-spacing: .2px; }
+.dl-sep { width: 1px; height: 15px; background: rgba(255, 255, 255, .18); margin: 0 4px; }
+
+.ic-pause { display: none; }
+body.playing .ic-play { display: none; }
+body.playing .ic-pause { display: block; }
+
+.ic-lock { display: none; }
+body.locked .ic-lock { display: block; }
+body.locked .ic-unlock { display: none; }
+body.locked #dlLockBtn { color: var(--dl-accent); }
+
+.dl-tip {
+  position: absolute; top: 6px; left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px; letter-spacing: .2px;
+  color: rgba(255, 255, 255, .72);
+  background: rgba(0, 0, 0, .5);
+  padding: 4px 12px; border-radius: 12px;
+  opacity: 0; transition: opacity .35s;
+  pointer-events: none;
+}
+body.hint .dl-tip { opacity: 1; }
