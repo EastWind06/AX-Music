@@ -120,7 +120,8 @@ const MusicAPI = (() => {
         case '/api/suggest': return await E.suggest(params.keyword || '');
         case '/api/charts': return await E.charts();
         case '/api/treasure': return await E.treasurePlaylists(parseInt(params.limit, 10) || 8, parseInt(params.offset, 10) || 0);
-        case '/api/playlist': return await E.playlistDetail(params.id);
+        case '/api/playlist': return await E.playlistDetail(params.id, params.platform || 'wy');
+        case '/api/playlist/search': return await E.searchPlaylists(params.keyword || '', params.platform || 'wy', parseInt(params.limit, 10) || 20);
         case '/api/sources': return E.getSources();
         case '/api/source/logs': return E.getSourceLogs();
         default: return null;
@@ -135,6 +136,7 @@ const MusicAPI = (() => {
         case '/api/musicurl': return await E.resolveMusicUrl(body);
         case '/api/lyric': return await E.lyric(body.song || body || {});
         case '/api/cover': return await E.cover(body.song || body || {});
+        case '/api/comments': return await E.comments(body.song || body || {}, body);
         case '/api/source/import': return E.importSource(body.name, body.content);
         case '/api/source/switch': return E.switchSource(body.file);
         case '/api/source/delete': return E.deleteSource(body.file);
@@ -451,7 +453,8 @@ const MusicAPI = (() => {
   }
 
   function getPlaylistSongs(id) {
-    const opl = onlinePlaylists.get(String(id));
+    const opl = onlinePlaylists.get('wy:' + String(id)) || onlinePlaylists.get('tx:' + String(id)) ||
+      onlinePlaylists.get('kg:' + String(id)) || onlinePlaylists.get(String(id));
     if (opl && opl.songs && opl.songs.length) return opl.songs;
     if (id === 'chart-hot') return getCharts().hot;
     if (id === 'chart-new') return getCharts().newSongs;
@@ -473,10 +476,11 @@ const MusicAPI = (() => {
     return list;
   }
   /** 拉取在线歌单详情并注册（前端先加载完成再进详情页，getPlaylistSongs 同步命中） */
-  async function loadPlaylistDetail(id) {
-    const cached = onlinePlaylists.get(String(id));
+  async function loadPlaylistDetail(id, platform = 'wy') {
+    const cacheKey = platform + ':' + String(id);
+    const cached = onlinePlaylists.get(cacheKey);
     if (cached && cached.songs && cached.songs.length) return cached;
-    const r = await apiGet('/api/playlist', { id }, 20000);
+    const r = await apiGet('/api/playlist', { id, platform }, 25000);
     // 电脑端服务返回 {ok, ...}；单机引擎直接返回 {name, cover, songs...} —— 两种都兼容
     const data = (r && r.ok) ? r : (r && Array.isArray(r.songs) && r.songs.length ? { ok: true, ...r } : null);
     if (!data || !Array.isArray(data.songs) || !data.songs.length) return null;
@@ -485,10 +489,39 @@ const MusicAPI = (() => {
     const pl = {
       id: String(id), name: data.name || '歌单', cover: data.cover || '',
       sub: (data.creator ? '创建者 ' + data.creator : '') + (data.playCount ? ' · ' + fmtPlayCount(data.playCount) + '次播放' : ''),
-      description: data.description || '', songs, online: true
+      description: data.description || '', songs, online: true, platform
     };
-    onlinePlaylists.set(String(id), pl);
+    onlinePlaylists.set(cacheKey, pl);
     return pl;
+  }
+
+  /** 歌单搜索：platform = wy（网易云）| tx（QQ 音乐）| kg（酷狗音乐） */
+  async function searchPlaylists(keyword, platform = 'wy', limit = 20) {
+    const kw = String(keyword || '').trim();
+    if (!kw || !hasBackend()) return [];
+    const r = await apiGet('/api/playlist/search', { keyword: kw, platform, limit }, 25000);
+    const list = Array.isArray(r) ? r : ((r && r.list) || []);
+    return list.filter(p => p && p.id && p.name).map(p => ({ ...p, platform: p.platform || platform }));
+  }
+
+  /** 歌曲评论（网易云）：sort = hot | new，offset 分页 */
+  async function getComments(song, opts = {}) {
+    if (!song || !hasBackend()) return { ok: false, hot: [], comments: [], total: 0, hasMore: false };
+    const payload = {
+      id: song.id, title: song.title, artist: song.artist, album: song.album || '',
+      duration: song.duration || 0, source: song.source || '', songmid: song.songmid || '',
+      lx: song.lx || null
+    };
+    const r = await apiPost('/api/comments', {
+      song: payload,
+      limit: Math.min(50, parseInt(opts.limit, 10) || 20),
+      offset: Math.max(0, parseInt(opts.offset, 10) || 0),
+      sort: opts.sort === 'new' ? 'new' : 'hot'
+    }, 15000);
+    if (!r || r.ok === false) {
+      return { ok: false, error: (r && r.error) || '评论暂时加载不出来', hot: [], comments: [], total: 0, hasMore: false };
+    }
+    return r;
   }
   /** 播放量格式化：16123 -> 1.6万（桌面版同款） */
   function fmtPlayCount(n) {
@@ -615,6 +648,7 @@ const MusicAPI = (() => {
     getLyric, getCover, fetchCover, probeBackend, hasBackend, checkHealth,
     regOnline, getSources, importSource, switchSource, deleteSource, getSourceLogs, testMusicUrl,
     treasurePlaylists, loadPlaylistDetail, fmtPlayCount, prefetchNext,
+    getComments, searchPlaylists,
     isApp, getApiBase, setApiBase, getBackendInfo, isStandalone,
     SOURCE_NAMES, SEARCH_SOURCES
   };

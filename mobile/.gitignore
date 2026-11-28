@@ -1,4 +1,6 @@
 # 本地构建工具与缓存（不上传）
+tools/.shots/
+tools/audit-report.md
 build-tools/
 android/.gradle/
 android/build/

@@ -3,7 +3,7 @@
    策略：App Shell 预缓存（含离线音轨）；静态资源 cache-first + 后台更新；
         导航 network-first 并回落缓存的 index.html；跨域请求直连网络。
    =================================================================== */
-const CACHE_VERSION = 'ax-mobile-v2';
+const CACHE_VERSION = 'ax-mobile-v3';
 const SHELL = [
   './',
   './index.html',

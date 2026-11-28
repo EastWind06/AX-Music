@@ -259,16 +259,11 @@ public class MainActivity extends AppCompatActivity {
         webView.loadUrl("file:///android_asset/www/index.html");
     }
 
-    /** 返回键先交给页面处理（收起播放页 / 抽屉 / 返回上一页），否则双击退出 */
+    /** 返回键先交给页面处理（浮层 → 全屏播放页 → 页面栈回退 → 回首页），否则双击退出 */
     @Override
     public void onBackPressed() {
         webView.evaluateJavascript(
-                "(function(){" +
-                " var q=document.getElementById('queueSheet');" +
-                " if(q && !q.hidden){document.getElementById('sheetClose').click();return 'handled';}" +
-                " var n=document.getElementById('nowPlaying');" +
-                " if(n && n.classList.contains('open')){document.getElementById('npDown').click();return 'handled';}" +
-                " return 'exit';})()",
+                "(function(){ try { return (window.AXBack && typeof window.AXBack==='function') ? window.AXBack() : 'exit'; } catch(e) { return 'exit'; } })()",
                 value -> {
                     if (value != null && value.contains("handled")) return;
                     if (System.currentTimeMillis() - lastBack < 1800) {

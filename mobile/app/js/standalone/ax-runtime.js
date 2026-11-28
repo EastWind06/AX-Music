@@ -315,8 +315,290 @@
       if (list.length) this.treasureCache.set(key, { at: Date.now(), list });
       return list;
     },
-    async playlistDetail(id) {
+    /** 通用 GET → JSON（自定义头，随请求走原生桥，无 CORS 限制） */
+    _getJSON(url, headers, timeout = 12000) {
+      return new Promise(resolve => {
+        lxRequest(url, { timeout, headers: headers || {} }, (err, resp) => {
+          if (err || !resp || !resp.body) return resolve(null);
+          try { resolve(JSON.parse(resp.body)); } catch (e) { resolve(null); }
+        });
+      });
+    },
+
+    /* ---------------- 多平台歌单搜索（与桌面版 main.js 同构） ---------------- */
+    async searchPlaylists(keyword, platform = 'wy', limit = 20) {
       await this.ready();
+      const kw = String(keyword || '').trim();
+      if (!kw) return { ok: true, list: [] };
+      const cacheKey = platform + ':' + kw + ':' + limit;
+      const hit = this.plSearchCache && this.plSearchCache.get(cacheKey);
+      if (hit && Date.now() - hit.at < 5 * 60 * 1000) return { ok: true, list: hit.list, cached: true };
+      let list = [];
+      try {
+        if (platform === 'tx') list = await this._txPlaylistSearch(kw, limit);
+        else if (platform === 'kg') list = await this._kgPlaylistSearch(kw, limit);
+        else list = await this._wyPlaylistSearch(kw, limit);
+      } catch (e) {
+        return { ok: false, list: [], error: e && e.message };
+      }
+      if (list.length) {
+        if (!this.plSearchCache) this.plSearchCache = new Map();
+        this.plSearchCache.set(cacheKey, { at: Date.now(), list });
+      }
+      return { ok: list.length > 0, list };
+    },
+    async _wyPlaylistSearch(kw, limit) {
+      const j = await this._netGetJSON('https://music.163.com/api/search/get?s=' + encodeURIComponent(kw) +
+        '&type=1000&limit=' + limit + '&offset=0');
+      return ((j && j.result && j.result.playlists) || []).map(p => ({
+        id: String(p.id), name: p.name || '未命名歌单',
+        cover: p.coverImgUrl || p.picUrl || '',
+        creator: (p.creator && p.creator.nickname) || '',
+        trackCount: p.trackCount || 0, playCount: p.playCount || 0, platform: 'wy'
+      })).filter(p => p.id && p.name);
+    },
+    async _txPlaylistSearch(kw, limit) {
+      const payload = {
+        comm: { ct: 19, cv: 1859, uin: '0' },
+        req: {
+          module: 'music.search.SearchCgiService', method: 'DoSearchForQQMusicDesktop',
+          param: { query: kw, search_type: 3, num_per_page: limit, page_num: 1 }
+        }
+      };
+      const url = 'https://u.y.qq.com/cgi-bin/musicu.fcg?data=' + encodeURIComponent(JSON.stringify(payload));
+      const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36', Referer: 'https://y.qq.com/' };
+      // QQ 偶尔返回 req.code=2001（限流），重试一次再放弃
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const j = await this._getJSON(url, headers).catch(() => null);
+        const body = j && j.req && j.req.data && j.req.data.body;
+        const list = ((body && body.songlist && body.songlist.list) || []).map(p => ({
+          id: String(p.dissid || p.dissId || ''),
+          name: p.dissname || p.title || '未命名歌单',
+          cover: String(p.imgurl || '').replace(/^http:/, 'https:'),
+          creator: (p.creator && p.creator.name) || '',
+          trackCount: p.song_count || 0, playCount: p.listennum || 0, platform: 'tx'
+        })).filter(p => p.id && p.name);
+        if (list.length) return list;
+        if (attempt === 0) await new Promise(r => setTimeout(r, 900));
+      }
+      return [];
+    },
+    async _kgPlaylistSearch(kw, limit) {
+      const j = await this._getJSON('http://mobilecdn.kugou.com/api/v3/search/special?keyword=' + encodeURIComponent(kw) +
+        '&page=1&pagesize=' + limit + '&showtype=3',
+        { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148', Referer: 'http://m.kugou.com/' });
+      const info = (j && j.data && j.data.info) || [];
+      return info.map(p => ({
+        id: String(p.specialid || ''),
+        name: p.specialname || '未命名歌单',
+        cover: String(p.imgurl || '').replace('{size}', '240').replace(/^http:/, 'https:'),
+        creator: p.nickname || '',
+        trackCount: p.songcount || 0, playCount: p.playcount || 0, platform: 'kg'
+      })).filter(p => p.id);
+    },
+    async _txPlaylistDetail(id) {
+      const payload = {
+        comm: { ct: 19, cv: 1859, uin: '0' },
+        req: {
+          module: 'music.srfDissInfo.aiDissInfo', method: 'uniform_get_Dissinfo',
+          param: { disstid: Number(id) || id, enc_host_uin: '', tag: 1, userinfo: 1, song_begin: 0, song_num: 300 }
+        }
+      };
+      const j = await this._getJSON('https://u.y.qq.com/cgi-bin/musicu.fcg?data=' + encodeURIComponent(JSON.stringify(payload)),
+        { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36', Referer: 'https://y.qq.com/' });
+      const data = (j && j.req && j.req.data) || {};
+      const info = data.dirinfo || {};
+      const songs = (data.songlist || []).map(s => ({
+        name: s.name || s.title || '',
+        singer: (s.singer || []).map(x => x.name).filter(Boolean).join('、'),
+        albumName: (s.album && s.album.name) || '',
+        source: 'tx',
+        songmid: s.mid || String(s.id || ''),
+        hash: '',
+        img: (s.album && s.album.mid) ? 'https://y.qq.com/music/photo_new/T002R300x300M000' + s.album.mid + '.jpg' : '',
+        duration: (s.interval || 0) * 1000,
+        interval: '',
+        _interval: s.interval || 0,
+        qualities: [], types: [], typeUrl: {}
+      })).filter(s => s.name && s.songmid);
+      return {
+        name: info.title || 'QQ 音乐歌单',
+        cover: info.picurl ? String(info.picurl).replace(/^http:/, 'https:') : '',
+        description: info.desc || '',
+        creator: (info.creator && info.creator.name) || '',
+        playCount: 0, songs
+      };
+    },
+    async _kgPlaylistDetail(id) {
+      const sid = encodeURIComponent(id);
+      const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148';
+      const metaRes = await this._getJSON('https://m.kugou.com/plist/list/' + sid + '?json=true',
+        { 'User-Agent': UA, Referer: 'https://m.kugou.com/' });
+      const meta = (metaRes && metaRes.info && metaRes.info.list) || {};
+      let raw = [];
+      for (let page = 1; page <= 3; page++) {
+        const j = await this._getJSON('http://mobilecdn.kugou.com/api/v3/special/song?specialid=' + sid +
+          '&page=' + page + '&pagesize=100&version=8000',
+          { 'User-Agent': UA, Referer: 'http://m.kugou.com/' });
+        const info = j && j.data && j.data.info;
+        if (!info || !info.length) break;
+        raw = raw.concat(info);
+        const total = (j.data && j.data.total) || info.length;
+        if (raw.length >= Math.min(total, 200)) break;
+      }
+      const seen = new Set();
+      const songs = raw.map(s => {
+        const fn = String(s.filename || '');
+        const cut = fn.indexOf(' - ');
+        return {
+          name: cut > 0 ? fn.slice(cut + 3) : fn,
+          singer: cut > 0 ? fn.slice(0, cut) : '',
+          albumName: s.album_name || '',
+          source: 'kg',
+          songmid: s.hash,
+          hash: s.hash,
+          img: '',
+          duration: (s.duration || 0) * 1000,
+          interval: '', _interval: s.duration || 0,
+          qualities: [], types: [], typeUrl: {}
+        };
+      }).filter(s => {
+        if (!s.name || !s.songmid || seen.has(s.songmid)) return false;
+        seen.add(s.songmid);
+        return true;
+      });
+      return {
+        name: meta.specialname || '酷狗歌单',
+        cover: String(meta.imgurl || '').replace('{size}', '300').replace(/^http:/, 'https:'),
+        description: (meta.tags || []).map(t => t.tagname).filter(Boolean).join(' · '),
+        creator: '', playCount: 0, songs
+      };
+    },
+
+    /* ---------------- 歌曲评论（网易云，热门/最新 + 分页） ---------------- */
+    /** 网易云候选条目：先走音源 renderer，失败回落到网易云官方搜索接口 */
+    async _wyCandidates(kw, limit = 10) {
+      let list = [];
+      try {
+        const r = await this._modules.renderer.search(kw, 'wy', limit);
+        list = (r.songs || []).map(s => ({
+          id: String(s.songid || s.songId || s.songmid || ''),
+          name: s.name || s.title || '',
+          singer: s.singer || s.artist || '',
+          dur: this._durSec(s)
+        }));
+      } catch (e) { list = []; }
+      if (!list.length) {
+        const j = await this._getJSON(
+          'https://music.163.com/api/search/get/web?csrf_token=&s=' + encodeURIComponent(kw) + '&type=1&offset=0&limit=' + limit,
+          { Referer: 'https://music.163.com/', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36' }
+        );
+        const arr = (j && j.result && j.result.songs) || [];
+        list = arr.map(s => ({
+          id: String(s.id || ''),
+          name: s.name || '',
+          singer: ((s.artists || s.ar || []).map(a => a.name).filter(Boolean)).join(' / '),
+          dur: Math.round((Number(s.duration || s.dt) || 0) / 1000)
+        }));
+      }
+      return list.filter(x => /^\d+$/.test(x.id) && x.name);
+    },
+    async _wySongId(song) {
+      const sid = String((song && song.lx && song.lx.songmid) || '');
+      const src = (song && (song.source || (song.lx && song.lx.source))) || '';
+      const cand0 = String((song && (song.songId || song.songmid)) || '');
+      if (src === 'wy') {
+        const id = /^\d+$/.test(sid) ? sid : (/^\d+$/.test(cand0) ? cand0 : '');
+        if (id) return id;
+      }
+      const name = (song && song.title) || (song && song.name) || '';
+      const singer = (song && (song.artist || song.singer)) || '';
+      if (!name) return null;
+      if (!this._wyIdCache) this._wyIdCache = new Map();
+      const ck = this._normText(name) + '|' + this._normText(singer);
+      if (this._wyIdCache.has(ck)) return this._wyIdCache.get(ck) || null;
+
+      const nName = this._normText(name);
+      const refDur = this._durSec(song);
+      const tokens = String(singer).split(/[、,，/／&\s]+/).map(t => t.trim()).filter(Boolean);
+      const lead = tokens[0] || '';
+      const list = await this._wyCandidates(name + (singer ? ' ' + singer : ''), 12);
+      // 先精确同名，再退化为「包含」
+      let pool = list.filter(c => this._normText(c.name) === nName);
+      if (!pool.length) pool = list.filter(c => this._normText(c.name).includes(nName) || nName.includes(this._normText(c.name)));
+      const score = c => {
+        let sc = 0;
+        const sg = String(c.singer || '');
+        if (lead && sg.includes(lead)) sc += 3;
+        else if (tokens.some(t => t && sg.includes(t))) sc += 2;
+        if (refDur && c.dur) sc -= Math.min(2, Math.abs(c.dur - refDur) / 45);
+        return sc;
+      };
+      // 必须命中歌手（score>=1），否则宁可不显示评论，也不能拿翻唱/伴奏的评论冒充
+      const best = pool.map(c => ({ c, sc: score(c) })).filter(x => x.sc >= 1)
+        .sort((a, b) => b.sc - a.sc)[0];
+      const found = best ? best.c.id : null;
+      this._wyIdCache.set(ck, found || '');
+      return found;
+    },
+    _fmtCmtTime(ms) {
+      if (!ms) return '';
+      const d = new Date(Number(ms));
+      const pad = n => String(n).padStart(2, '0');
+      const now = new Date();
+      if (d.toDateString() === now.toDateString()) return '今天 ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+      if (d.getFullYear() === now.getFullYear()) return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    },
+    _normCmt(c) {
+      if (!c) return null;
+      const u = c.user || {};
+      return {
+        user: u.nickname || '匿名用户',
+        avatar: String(u.avatarUrl || '').replace(/^http:/, 'https:'),
+        content: String(c.content || ''),
+        liked: Number(c.likedCount) || 0,
+        time: this._fmtCmtTime(c.time)
+      };
+    },
+    async comments(song, opts = {}) {
+      await this.ready();
+      const limit = Math.min(50, Math.max(1, parseInt(opts.limit, 10) || 20));
+      const offset = Math.max(0, parseInt(opts.offset, 10) || 0);
+      const sort = opts.sort === 'new' ? 'new' : 'hot';
+      if (!this._cmtCache) this._cmtCache = new Map();
+      const ck = String((song && song.id) || (song && (song.title || '') + '/' + (song.artist || ''))) + '|' + sort + '|' + offset + '|' + limit;
+      const hit = this._cmtCache.get(ck);
+      if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data;
+      const id = await this._wySongId(song);
+      if (!id) return { ok: true, empty: true, reason: 'no-match', hot: [], comments: [], total: 0, hasMore: false };
+      const url = 'https://music.163.com/api/v1/resource/comments/R_SO_4_' + id +
+        '?limit=' + limit + '&offset=' + offset + (sort === 'new' ? '&sortType=2' : '');
+      const j = await this._netGetJSON(url).catch(() => null);
+      if (!j || j.code !== 200) return { ok: false, error: '评论接口暂时不可用', hot: [], comments: [], total: 0, hasMore: false };
+      const rawHot = offset === 0 ? (j.hotComments || []) : [];
+      const hot = rawHot.map(c => this._normCmt(c)).filter(Boolean);
+      const comments = (j.comments || []).map(c => this._normCmt(c)).filter(Boolean);
+      if (sort === 'new') comments.sort((a, b) => (b.time > a.time ? 1 : -1));
+      const data = {
+        ok: true, wyId: id, hot, comments,
+        total: Number(j.total) || 0,
+        hasMore: !!j.more || comments.length >= limit
+      };
+      this._cmtCache.set(ck, { at: Date.now(), data });
+      return data;
+    },
+
+    async playlistDetail(id, platform = 'wy') {
+      await this.ready();
+      if (platform === 'tx' || platform === 'kg') {
+        const ck2 = platform + ':' + id;
+        const h2 = this.playListCache.get(ck2);
+        if (h2 && Date.now() - h2.at < 30 * 60 * 1000) return h2.data;
+        const d2 = platform === 'tx' ? await this._txPlaylistDetail(id) : await this._kgPlaylistDetail(id);
+        if (d2.songs.length) this.playListCache.set(ck2, { at: Date.now(), data: d2 });
+        return d2;
+      }
       const key = String(id);
       const hit = this.playListCache.get(key);
       if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.data;

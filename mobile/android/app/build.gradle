@@ -10,8 +10,8 @@ android {
         applicationId "cn.axmusic.mobile"
         minSdk 23
         targetSdk 34
-        versionCode 13
-        versionName "1.2.0"
+        versionCode 17
+        versionName "1.3.3"
         resConfigs "zh", "en"
     }
 

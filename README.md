@@ -10,6 +10,7 @@
 |---|---|
 | [AX-Music-2.0.17-Setup.exe](https://github.com/EastWind06/AX-Music/releases/download/v2.0.17/AX-Music-2.0.17-Setup.exe) | 安装版（推荐） |
 | [AX-Music-2.0.17-win64.zip](https://github.com/EastWind06/AX-Music/releases/download/v2.0.17/AX-Music-2.0.17-win64.zip) | 免安装绿色版 |
+| [AX-Music-Mobile-1.3.3.apk](https://github.com/EastWind06/AX-Music/releases/download/mobile-v1.3.3/AX-Music-Mobile-1.3.3.apk) | 手机版 v1.3.3（Android 8.0+） |
 
 > 其他版本请前往 [Releases](https://github.com/EastWind06/AX-Music/releases) 页面下载。
 

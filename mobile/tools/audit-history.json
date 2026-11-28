@@ -511,5 +511,512 @@
     "jsExceptions": [],
     "consoleErrors": [],
     "badResponses": []
+  },
+  {
+    "time": "2026-11-28T16:53:25.886Z",
+    "score": 82,
+    "pass": false,
+    "groups": {
+      "功能": {
+        "got": 16,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 4,
+        "total": 10
+      },
+      "在线": {
+        "got": 0,
+        "total": 0
+      }
+    },
+    "failures": [
+      "功能/首启用户协议弹出: ",
+      "功能/发现页双大卡/快捷/歌单/榜单: {\"heroes\":2,\"quick\":4,\"pls\":0,\"charts\":2,\"rows\":12}",
+      "功能/搜索返回结果: 0 行",
+      "功能/我的页与分段切换: {\"active\":true,\"me\":false,\"seg\":3}",
+      "功能/设置页全部配置项: {\"active\":true,\"backend\":false,\"install\":false,\"health\":true,\"clear\":true,\"about\":true,\"srcList\":true,\"importBtn\":true,\"testBtn\":true,\"logs\":false}",
+      "质量/无未捕获 JS 异常: ReferenceError: hasBk is not defined\n    at refreshSourcePanel (http://127.0.0.1:8099/js/app.js:681:18)\n    at renderSettings (http://127.0.0.1:8099/js/app.js:673:5)\n    at renderView (http://127.0.0.1:8099/js/app.js:127:24)\n    at showView (http://127.0.0.1:8099/js/app.js:104:5)\n    at HTMLElement.<anonymous> (http://127.0.0.1:8099/js/app.js:1655:33)\n    at <anonymous>:1:50 | ReferenceError: hasBk is not defined\n    at refreshSourcePanel (http://127.0.0.1:8099/js/app.js:681:18)\n    at renderSettings (http://127.0.0.1:8099/js/app.js:673:5)\n    at renderView (http://127.0.0.1:8099/js/app.js:127:24)\n    at showView (http://127.0.0.1:8099/js/app.js:104:5)\n    at HTMLElement.<anonymous> (http://127.0.0.1:8099/js/app.js:1655:33)\n    at <anonymous>:1:95\n    at <anonymous>:1:116",
+      "质量/同源资源无 404: 404 health | 404 treasure?limit=8&offset=0 | 404 treasure?limit=8&offset=0 | 404 treasure?limit=8&offset=0 | 404 treasure?limit=8&offset=0"
+    ],
+    "jsExceptions": [
+      "ReferenceError: hasBk is not defined\n    at refreshSourcePanel (http://127.0.0.1:8099/js/app.js:681:18)\n    at renderSettings (http://127.0.0.1:8099/js/app.js:673:5)\n    at renderView (http://127.0.0.1:8099/js/app.js:127:24)\n    at showView (http://127.0.0.1:8099/js/app.js:104:5)\n    at HTMLElement.<anonymous> (http://127.0.0.1:8099/js/app.js:1655:33)\n    at <anonymous>:1:50",
+      "ReferenceError: hasBk is not defined\n    at refreshSourcePanel (http://127.0.0.1:8099/js/app.js:681:18)\n    at renderSettings (http://127.0.0.1:8099/js/app.js:673:5)\n    at renderView (http://127.0.0.1:8099/js/app.js:127:24)\n    at showView (http://127.0.0.1:8099/js/app.js:104:5)\n    at HTMLElement.<anonymous> (http://127.0.0.1:8099/js/app.js:1655:33)\n    at <anonymous>:1:95\n    at <anonymous>:1:116"
+    ],
+    "consoleErrors": [],
+    "badResponses": [
+      "404 health",
+      "404 treasure?limit=8&offset=0",
+      "404 treasure?limit=8&offset=0",
+      "404 treasure?limit=8&offset=0",
+      "404 treasure?limit=8&offset=0",
+      "404 health",
+      "404 treasure?limit=8&offset=0",
+      "404 health",
+      "404 treasure?limit=8&offset=0",
+      "404 treasure?limit=8&offset=0"
+    ]
+  },
+  {
+    "time": "2026-11-28T16:57:14.300Z",
+    "score": 85,
+    "pass": false,
+    "groups": {
+      "功能": {
+        "got": 25,
+        "total": 29
+      },
+      "自适应": {
+        "got": 17,
+        "total": 25
+      },
+      "播放": {
+        "got": 18,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      },
+      "在线": {
+        "got": 11,
+        "total": 15
+      }
+    },
+    "failures": [
+      "自适应/手机 360×800 布局分档正确: {\"top\":true,\"mini\":false,\"tab\":true,\"side\":false,\"rp\":false,\"main\":true}",
+      "自适应/手机 390×844 布局分档正确: {\"top\":true,\"mini\":false,\"tab\":true,\"side\":false,\"rp\":false,\"main\":true}",
+      "自适应/平板 768×1024 布局分档正确: {\"top\":true,\"mini\":false,\"tab\":true,\"side\":false,\"rp\":false,\"main\":true}",
+      "自适应/桌面 1440×900 布局分档正确: {\"top\":true,\"mini\":false,\"tab\":false,\"side\":true,\"rp\":true,\"main\":true}",
+      "功能/发现页双大卡/快捷/歌单/榜单: {\"heroes\":2,\"quick\":4,\"pls\":2,\"charts\":2,\"rows\":12}",
+      "播放/歌词同步高亮: 高亮 0 行",
+      "在线/在线歌曲解析并播放: 真实链接 ready=0 err=null"
+    ],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-28T17:00:20.603Z",
+    "score": 88,
+    "pass": false,
+    "groups": {
+      "功能": {
+        "got": 25,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 17,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 7,
+        "total": 10
+      },
+      "在线": {
+        "got": 11,
+        "total": 15
+      }
+    },
+    "failures": [
+      "功能/发现页双大卡/快捷/歌单/榜单: {\"heroes\":2,\"quick\":4,\"pls\":8,\"charts\":2,\"rows\":12}",
+      "播放/切歌与换歌跟随: 无中生有 Ex Nihilo → 无中生有 Ex Nihilo",
+      "质量/无应用级 console 错误: Access to image at 'https://y.gtimg.cn/music/photo_new/T002R500x500M0000024bjiL2aocxT.jpg' from origin 'http://127.0.0.1:8098' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource. | Access to image at 'https://y.gtimg.cn/music/photo_new/T002R500x500M0000024bjiL2aocxT.jpg' from origin 'http://127.0.0.1:8098' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
+      "在线/在线歌曲解析并播放: 真实链接 ready=0 err=null"
+    ],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-28T17:22:12.479Z",
+    "score": 88,
+    "pass": false,
+    "groups": {
+      "功能": {
+        "got": 25,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 14,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      },
+      "在线": {
+        "got": 11,
+        "total": 15
+      }
+    },
+    "failures": [
+      "功能/发现页双大卡/快捷/歌单/榜单: {\"heroes\":2,\"quick\":4,\"pls\":8,\"charts\":2,\"rows\":12}",
+      "播放/点歌后音频真实解码可播: {\"src\":\"\",\"paused\":true,\"ready\":0,\"dur\":0,\"err\":null,\"title\":\"MR.SAYLESS\"}",
+      "在线/在线歌曲解析并播放: 真实链接 ready=0 err=null"
+    ],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-28T17:23:27.375Z",
+    "score": 97,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      },
+      "在线": {
+        "got": 11,
+        "total": 15
+      }
+    },
+    "failures": [
+      "在线/在线歌曲解析并播放: 真实链接 ready=0 err=null"
+    ],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-28T17:24:42.018Z",
+    "score": 95,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 27,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      },
+      "在线": {
+        "got": 11,
+        "total": 15
+      }
+    },
+    "failures": [
+      "功能/搜索返回结果: 0 行",
+      "在线/在线歌曲解析并播放: 真实链接 ready=0 err=null"
+    ],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-28T17:25:22.745Z",
+    "score": 95,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 27,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      },
+      "在线": {
+        "got": 11,
+        "total": 15
+      }
+    },
+    "failures": [
+      "功能/搜索返回结果: 0 行",
+      "在线/在线歌曲解析并播放: {\"ok\":false,\"err\":\"MusicAPI.getStream is not a function\"}"
+    ],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-28T17:26:10.187Z",
+    "score": 92,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 15,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      },
+      "在线": {
+        "got": 11,
+        "total": 15
+      }
+    },
+    "failures": [
+      "播放/全屏播放页封面/歌词/取色: {\"open\":true,\"title\":\"MR.SAYLESS\",\"lyrics\":113,\"cover\":true,\"bg\":\"\"}",
+      "在线/在线歌曲解析并播放: {\"ok\":false,\"title\":\"成全\"}"
+    ],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-28T17:27:04.759Z",
+    "score": 97,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      },
+      "在线": {
+        "got": 11,
+        "total": 15
+      }
+    },
+    "failures": [
+      "在线/在线歌曲解析并播放: {\"ok\":false,\"err\":\"Failed to fetch\"}"
+    ],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-28T17:27:55.288Z",
+    "score": 100,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 29,
+        "total": 29
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      },
+      "在线": {
+        "got": 15,
+        "total": 15
+      }
+    },
+    "failures": [],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-28T17:57:45.691Z",
+    "score": 100,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 32,
+        "total": 32
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      },
+      "在线": {
+        "got": 15,
+        "total": 15
+      }
+    },
+    "failures": [],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-28T18:14:17.419Z",
+    "score": 100,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 32,
+        "total": 32
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      },
+      "在线": {
+        "got": 15,
+        "total": 15
+      }
+    },
+    "failures": [],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
+  },
+  {
+    "time": "2026-11-28T19:36:07.308Z",
+    "score": 100,
+    "pass": true,
+    "groups": {
+      "功能": {
+        "got": 32,
+        "total": 32
+      },
+      "自适应": {
+        "got": 25,
+        "total": 25
+      },
+      "播放": {
+        "got": 20,
+        "total": 20
+      },
+      "PWA": {
+        "got": 20,
+        "total": 20
+      },
+      "质量": {
+        "got": 10,
+        "total": 10
+      },
+      "在线": {
+        "got": 15,
+        "total": 15
+      }
+    },
+    "failures": [],
+    "jsExceptions": [],
+    "consoleErrors": [],
+    "badResponses": []
   }
 ]

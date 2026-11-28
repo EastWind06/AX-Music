@@ -41,6 +41,20 @@ const Player = (() => {
     onUpdate({});
   }
 
+  /** 下一首播放：插到当前曲目后面（已在队列里则先挪位置） */
+  function insertNext(song) {
+    if (!song) return false;
+    if (String(currentSong() && currentSong().id) === String(song.id)) return false;
+    const exist = queue.findIndex(q => String(q.song.id) === String(song.id));
+    if (exist >= 0) {
+      queue.splice(exist, 1);
+      if (exist < current) current -= 1;
+    }
+    queue.splice(current + 1, 0, { song, url: null });
+    onUpdate({});
+    return true;
+  }
+
   async function loadCurrent(autoPlay = true) {
     const item = queue[current];
     if (!item) return;
@@ -52,6 +66,7 @@ const Player = (() => {
     audio.pause();
     onUpdate({ playing: false, loading: true });
     onSongChange(item.song, current);
+    syncMediaSession(item.song, false);   // 立即把新歌信息推给系统媒体卡片
 
     // 记录播放行为
     Store.recordEvent('play', item.song, { from: 'player' });
@@ -169,6 +184,7 @@ const Player = (() => {
     lastPosition = 0;
     onUpdate({});
     onSongChange(queue[current].song, current);
+    syncMediaSession(queue[current].song, false);   // 恢复会话时同步媒体卡片（不标记为正在播放）
   }
 
   /** 当前状态快照（用于持久化会话） */
@@ -224,6 +240,38 @@ const Player = (() => {
     showNoSource();
   }
 
+  /* ---- 系统媒体控制（MediaSession：通知栏 / 锁屏 / 控制中心媒体卡片） ---- */
+  let mediaBound = false;
+  function bindMediaSession() {
+    if (mediaBound || !('mediaSession' in navigator)) return;
+    mediaBound = true;
+    const ms = navigator.mediaSession;
+    const act = (name, fn) => { try { ms.setActionHandler(name, fn); } catch (e) {} };
+    act('play', () => play());
+    act('pause', () => pause());
+    act('previoustrack', () => prev());
+    act('nexttrack', () => next());
+    act('stop', () => pause());
+    act('seekbackward', d => { try { audio.currentTime = Math.max(0, audio.currentTime - ((d && d.seekOffset) || 10)); } catch (e) {} });
+    act('seekforward', d => { try { audio.currentTime = Math.min(audio.duration || 1e9, audio.currentTime + ((d && d.seekOffset) || 10)); } catch (e) {} });
+    act('seekto', d => { if (d && d.seekTime != null) { try { audio.currentTime = d.seekTime; } catch (e) {} } });
+  }
+  function syncMediaSession(song, playing) {
+    if (!('mediaSession' in navigator)) return;
+    bindMediaSession();
+    try {
+      if (song) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: song.title || '未知歌曲',
+          artist: song.artist || 'AX Music',
+          album: song.album || 'AX Music',
+          artwork: song.cover ? [{ src: song.cover, sizes: '512x512', type: 'image/jpeg' }] : []
+        });
+      }
+      if (playing !== undefined) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+    } catch (e) {}
+  }
+
   // 音频事件（error 在 loadCurrent 中按 src 绑定，避免旧错误误触发）
 
   audio.addEventListener('timeupdate', () => {
@@ -251,15 +299,15 @@ const Player = (() => {
     next(false);
   });
 
-  audio.addEventListener('play', () => { loadFailCount = 0; onUpdate({ playing: true, loading: false }); });
-  audio.addEventListener('pause', () => onUpdate({ playing: false }));
+  audio.addEventListener('play', () => { loadFailCount = 0; syncMediaSession(currentSong(), true); onUpdate({ playing: true, loading: false }); });
+  audio.addEventListener('pause', () => { syncMediaSession(currentSong(), false); onUpdate({ playing: false }); });
 
   function setCallbacks(update, songChange) {
     onUpdate = update; onSongChange = songChange;
   }
 
   return {
-    setQueue, addToQueue, play, pause, toggle, next, prev, playAt,
+    setQueue, addToQueue, insertNext, play, pause, toggle, next, prev, playAt,
     seek, setVolume, setMode, getMode, getQueue, getCurrentIndex,
     currentSong, getAudio, setCallbacks, fmtTime, restore, getState
   };
