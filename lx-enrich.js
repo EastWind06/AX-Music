@@ -220,9 +220,9 @@ function normalizeCover(url) {
   return url;
 }
 
-/** 封面：先规范化自带 img；缺失则跨平台按歌名+歌手补封面
- *  song.force=true 时为「校正模式」：不信任源站自带 img（常有错图），
- *  强制跨平台重取，且要求歌名精确匹配（网易优先，专辑图最准） */
+/** 封面：QQ 音乐优先获取；缺失则跨平台补齐
+ *  song.force=true 时为「校正模式」：不信任源站自带 img（小秋等音源常给非原版封面），
+ *  强制从 QQ 音乐等官方渠道重取，且要求歌名精确匹配 */
 async function getCover(song) {
   if (!song) return '';
   const force = !!song.force;
@@ -234,10 +234,10 @@ async function getCover(song) {
   const artist = song.singer || song.artist || '';
   const key = (force ? 'coverF:' : 'cover:') + name + ':' + artist;
   const cached = coverCache.get(key);
-  if (cached) return cached; // 只缓存成功结果；失败不缓存，下次还能重试
+  // 咪咕图非原版多：校正模式下遇到缓存的咪咕结果，仍尝试升级为 QQ 官方图
+  if (cached && !(force && /migu/i.test(cached))) return cached;
 
-  // 五个平台并行搜索（QQ/网易带封面概率最高），任一平台拿到封面立即采用，
-  // 大幅缩短「搜索结果出来但封面还是音符图标」的空窗期；瞬时失败并行重试一轮
+  // 封面获取流程：QQ 官方接口 → 音源各平台 → 网易官方 → 重试一轮
   const kw = name + (artist ? ' ' + artist : '');
   const lower = name.trim().toLowerCase();
   const pickCover = (r) => {
@@ -250,10 +250,10 @@ async function getCover(song) {
       || (force ? null : list[0]);
     return normalizeCover(hit && hit.img);
   };
-  // 校正模式网易优先（专辑图与歌对应最准），普通补齐模式 QQ 优先（响应快）
-  const order = force ? ['wy', 'tx', 'kw', 'kg', 'mg'] : ['tx', 'wy', 'kw', 'kg', 'mg'];
-  const probe = () => Promise.all(
-    order.map(src =>
+  // QQ 音乐优先：QQ 的专辑图与歌曲对应最准、原版率最高；
+  // 小秋等音源自带的 img 很多不是原版封面，一律不作为最终结果
+  const probe = (srcs) => Promise.all(
+    srcs.map(src =>
       LXR.search(kw, src, 6).then(pickCover).catch(() => ''))
   );
   // 官方网易云搜索兜底：不依赖音源脚本，部分渠道失效/风控时也能拿到准确专辑图
@@ -274,15 +274,61 @@ async function getCover(song) {
       };
     }
   } catch (e) { /* 模块不可用则跳过该兜底 */ }
-  let urls = await probe();
-  let url = urls.find(Boolean) || '';
-  if (!url) url = await ncmProbe();
+
+  /** QQ 音乐官方搜索（不依赖音源脚本）：按专辑 mid 拼官方封面 URL，原版率最高 */
+  const qqOfficialCover = async () => {
+    try {
+      const resp = await request('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Referer: 'https://y.qq.com/', Origin: 'https://y.qq.com' },
+        body: {
+          comm: { ct: 19, cv: 1859, uin: 0 },
+          req: {
+            method: 'DoSearchForQQMusicDesktop',
+            module: 'music.search.SearchCgiService',
+            param: { search_type: 0, query: kw, page_num: 1, num_per_page: 8 }
+          }
+        },
+        timeout: 8000
+      });
+      const j = parseJSON(resp && resp.body);
+      const list = (j && j.req && j.req.data && j.req.data.body && j.req.data.body.song && j.req.data.body.song.list) || [];
+      if (!list.length) return '';
+      const singerOf = s => (s.singer || []).map(a => String(a.name || '')).join('/');
+      const hit = list.find(s => String(s.name || '').trim().toLowerCase() === lower
+        && (!artist || singerOf(s).includes(artist)))
+        || list.find(s => String(s.name || '').trim().toLowerCase() === lower)
+        || (force ? null : list[0]);
+      const mid = hit && hit.album && hit.album.mid;
+      return mid ? 'https://y.gtimg.cn/music/photo_new/T002R500x500M000' + mid + '.jpg' : '';
+    } catch (e) { return ''; }
+  };
+
+  // 优先级：QQ 官方接口 > 音源 tx/wy/kw/kg > 网易官方 > 音源 mg（咪咕封面非原版多，最后兜底）
+  // QQ 接口偶发启动期抖动，失败先短重试一次再降级，避免咪咕图被缓存占位
+  let url = await qqOfficialCover();
   if (!url) {
-    // 首轮全失败（网络抖动/风控）：短暂等待后再并行重试一轮
-    await new Promise(r => setTimeout(r, 300));
-    urls = await probe();
+    await new Promise(r => setTimeout(r, 400));
+    url = await qqOfficialCover();
+  }
+  if (!url) {
+    let urls = await probe(['tx', 'wy', 'kw', 'kg']);
     url = urls.find(Boolean) || '';
     if (!url) url = await ncmProbe();
+    if (!url) {
+      urls = await probe(['mg']);
+      url = urls.find(Boolean) || '';
+    }
+  }
+  if (!url) {
+    // 首轮全失败（网络抖动/风控）：短暂等待后再重试一轮
+    await new Promise(r => setTimeout(r, 300));
+    url = await qqOfficialCover();
+    if (!url) {
+      let urls = await probe(['tx', 'wy', 'kw', 'kg', 'mg']);
+      url = urls.find(Boolean) || '';
+      if (!url) url = await ncmProbe();
+    }
   }
   if (url) coverCache.set(key, url);
   return url;
