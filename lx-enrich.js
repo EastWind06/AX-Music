@@ -256,13 +256,33 @@ async function getCover(song) {
     order.map(src =>
       LXR.search(kw, src, 6).then(pickCover).catch(() => ''))
   );
+  // 官方网易云搜索兜底：不依赖音源脚本，部分渠道失效/风控时也能拿到准确专辑图
+  let ncmProbe = async () => '';
+  try {
+    const NCM = require('NeteaseCloudMusicApi');
+    if (NCM && typeof NCM.search === 'function') {
+      ncmProbe = async () => {
+        try {
+          const res = await NCM.search({ keywords: kw, limit: 6, type: 1 });
+          const list = (res.body && res.body.result && res.body.result.songs) || [];
+          const hit = list.find(s => String(s.name || '').trim().toLowerCase() === lower
+            && (!artist || (s.artists || []).some(a => String(a.name || '').includes(artist))))
+            || list.find(s => String(s.name || '').trim().toLowerCase() === lower)
+            || (force ? null : list[0]);
+          return hit && hit.al && hit.al.picUrl ? normalizeCover(hit.al.picUrl) : '';
+        } catch (e) { return ''; }
+      };
+    }
+  } catch (e) { /* 模块不可用则跳过该兜底 */ }
   let urls = await probe();
   let url = urls.find(Boolean) || '';
+  if (!url) url = await ncmProbe();
   if (!url) {
     // 首轮全失败（网络抖动/风控）：短暂等待后再并行重试一轮
     await new Promise(r => setTimeout(r, 300));
     urls = await probe();
     url = urls.find(Boolean) || '';
+    if (!url) url = await ncmProbe();
   }
   if (url) coverCache.set(key, url);
   return url;
