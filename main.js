@@ -19,6 +19,8 @@ let mainWindow = null;
 let musicApi = null;
 let lxSource = null;       // LX 音源沙箱实例
 let lxMeta = null;         // LX 音源元数据
+let tray = null;           // 系统托盘图标
+let isQuitting = false;    // 区分「关闭窗口」与「真退出」，close 事件据此拦截
 let isDev = process.argv.includes('--dev');
 
 /* ---------------- 数据持久化 ---------------- */
@@ -246,7 +248,31 @@ function createWindow() {
     mainWindow.show();
     if (isDev) mainWindow.webContents.openDevTools({ mode: 'detach' });
   });
+  // 点 × / Alt+F4 不直接退出：让渲染层弹出「最小化到托盘 / 退出」选择
+  mainWindow.on('close', (e) => {
+    if (!isQuitting && mainWindow && !mainWindow.isDestroyed()) {
+      e.preventDefault();
+      mainWindow.webContents.send('window:close-request');
+    }
+  });
   mainWindow.on('closed', () => { mainWindow = null; });
+}
+
+/* ---------------- 系统托盘 ---------------- */
+function createTray() {
+  const icon = path.join(__dirname, 'build', 'icon.png');
+  if (!fs.existsSync(icon)) return;
+  try {
+    tray = new Tray(icon);
+    tray.setToolTip('AX Music');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: '显示主界面', click: () => { if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); } } },
+      { type: 'separator' },
+      { label: '退出 AX Music', click: () => { isQuitting = true; app.quit(); } }
+    ]));
+    // 单击托盘图标直接恢复窗口
+    tray.on('click', () => { if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); } });
+  } catch (e) { console.error('[Tray] 初始化失败:', e.message); }
 }
 
 /* ---------------- IPC ---------------- */
@@ -257,6 +283,8 @@ function registerIPC() {
     if (mainWindow.isMaximized()) mainWindow.unmaximize(); else mainWindow.maximize();
   });
   ipcMain.handle('window:close', () => mainWindow && mainWindow.close());
+  ipcMain.handle('window:hide-to-tray', () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide(); return true; });
+  ipcMain.handle('window:quit', () => { isQuitting = true; app.quit(); return true; });
   ipcMain.handle('window:isMaximized', () => !!mainWindow && mainWindow.isMaximized());
 
   ipcMain.handle('data:get', () => readData());
@@ -513,6 +541,7 @@ app.whenReady().then(async () => {
   startMusicApi();
   startLxSource();
   createWindow();
+  createTray();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -525,5 +554,10 @@ app.on('window-all-closed', () => {
 
 /* 用户协议拒绝退出 */
 ipcMain.handle('app:quit', () => {
+  isQuitting = true;
   app.quit();
 });
+
+// 系统级退出（任务管理器/托盘菜单）时放行窗口关闭
+app.on('before-quit', () => { isQuitting = true; });
+app.on('will-quit', () => { if (tray && !tray.isDestroyed()) tray.destroy(); });
