@@ -154,6 +154,35 @@ const Store = (() => {
   function getSettings() { return data.settings; }
   function setSetting(k, v) { data.settings[k] = v; save(); }
 
+  /* ---------- 不感兴趣：负反馈，推荐时减少同类风格/歌手 ---------- */
+  function _dislikes() {
+    if (!Array.isArray(data.dislikes)) data.dislikes = [];
+    return data.dislikes;
+  }
+  function dislikeKey(s) {
+    return String(s && s.source || '') + '|' + String(s && (s.songId || s.id) || '');
+  }
+  function addDislike(song) {
+    if (!song) return false;
+    const list = _dislikes();
+    const k = dislikeKey(song);
+    if (list.some(d => d.k === k)) return false;
+    list.push({
+      k, id: song.id, songId: song.songId || song.id, source: song.source || '',
+      title: song.title || '', artist: song.artist || '',
+      tags: song.tags || [], ts: Date.now()
+    });
+    if (list.length > 300) data.dislikes = list.slice(-300);
+    save();
+    return true;
+  }
+  function hasDislike(song) {
+    if (!song) return false;
+    const k = dislikeKey(song);
+    return _dislikes().some(d => d.k === k);
+  }
+  function getDislikes() { return _dislikes().slice(); }
+
   /* ---------- 上次播放会话（重启后恢复底部栏 / 播放列表 / 进度） ---------- */
   function saveSession(s) {
     data.lastSession = s;
@@ -190,7 +219,7 @@ const Store = (() => {
     init, save, recordEvent, isFavorite, toggleFavorite, getFavorites,
     savePlaylist, getPlaylists, getPlaylist, createPlaylist, addSongToPlaylist,
     removeSongFromPlaylist, renamePlaylist, deletePlaylist,
-    getEvents, getSettings, setSetting, getStats,
+    getEvents, getSettings, setSetting, getStats, addDislike, hasDislike, getDislikes,
     saveSession, saveSessionSync, getSession,
     get data() { return data; }
   };

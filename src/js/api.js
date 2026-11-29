@@ -176,6 +176,216 @@ const MusicAPI = (() => {
     return DemoLibrary.getPlaylists().filter(p => p.name.includes(keyword)).map(p => ({ ...p, platform: 'wy' }));
   }
 
+  /* ---------- 歌手 / 专辑（网易云 / QQ 音乐 / 酷狗音乐） ---------- */
+  const ARTIST_PLATFORMS = ['wy', 'tx', 'kg'];
+  const normPlatform = p => (ARTIST_PLATFORMS.includes(p) ? p : 'wy');
+
+  /** 搜索歌手：wy 用网易云 type=100；tx/kg 走主进程抓取。返回 [{ id, name, cover, alias, albumSize, musicSize, platform }] */
+  async function searchArtists(keyword, limit = 24, platform = 'wy') {
+    const pf = normPlatform(platform);
+    if (pf !== 'wy') {
+      // QQ/酷狗接口偶发限流返回空，重试 2 次
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt) await new Promise(r => setTimeout(r, 500 * attempt));
+        try {
+          const res = await window.melody.artistSearch(keyword, pf, limit);
+          const list = (res && res.list) || [];
+          if (list.length) {
+            return list.map(a => ({
+              id: a.id, name: a.name || '未知歌手', cover: fixCover(a.cover || ''),
+              alias: (a.alias || []).filter(Boolean), albumSize: a.albumSize || 0,
+              musicSize: a.musicSize || 0, platform: pf
+            })).filter(a => a.id);
+          }
+        } catch (e) { /* 重试 */ }
+      }
+      return [];
+    }
+    try {
+      const res = await call('/search', { keywords: keyword, limit, type: 100, offset: 0 });
+      const list = (res && res.result && res.result.artists) || [];
+      return list.map(a => ({
+        id: a.id, name: a.name || '未知歌手',
+        cover: fixCover(a.picUrl || a.img1v1Url || ''),
+        alias: (a.alias || []).filter(Boolean),
+        albumSize: a.albumSize || 0,
+        musicSize: a.musicSize || 0,
+        platform: 'wy'
+      })).filter(a => a.id);
+    } catch (e) { return []; }
+  }
+
+  /**
+   * 按歌手名精确定位歌手 id（网易云）。
+   * 背景：/search type=100（歌手搜索）对某些名字会返回关联歌手排在前面
+   *   （如搜「宋冬野」第一位却是「马頔」），导致详情页点歌手名跳错人。
+   * 方案：改用单曲搜索 type=1，统计 artists 中与目标名完全一致的 id 出现次数，
+   *   取最高频的真实歌手 id。实测搜「宋冬野」前 30 首全部指向 id=5073。
+   * 返回 { id, name, cover } 或 null。
+   */
+  async function locateArtistId(name) {
+    const target = String(name || '').trim().toLowerCase().replace(/\s+/g, '');
+    if (!target) return null;
+    try {
+      const res = await call('/search', { keywords: name, type: 1, limit: 30, offset: 0 });
+      const songs = (res && res.result && res.result.songs) || [];
+      const counts = new Map(); // id -> { id, name, cover, n }
+      for (const s of songs) {
+        const ar = s.artists || s.ar || [];
+        const al = s.album || s.al || {};
+        for (const a of ar) {
+          const an = String(a.name || '').toLowerCase().replace(/\s+/g, '');
+          // 精确一致（含去掉空格），排除「小宋冬野」「宋冬野fan」这类
+          if (an !== target || !a.id) continue;
+          const cur = counts.get(a.id) || { id: a.id, name: a.name, cover: fixCover(al.picUrl || ''), n: 0 };
+          cur.n++;
+          counts.set(a.id, cur);
+        }
+      }
+      let best = null;
+      for (const v of counts.values()) if (!best || v.n > best.n) best = v;
+      if (best) return best;
+    } catch (e) { /* 回落歌手搜索 */ }
+    // 兜底：歌手搜索里精确匹配名字（不再盲取 list[0]）
+    try {
+      const list = await searchArtists(name, 20, 'wy');
+      const hit = list.find(a => String(a.name || '').toLowerCase().replace(/\s+/g, '') === target);
+      return hit || null;
+    } catch (e) { return null; }
+  }
+
+  /** 歌手详情：wy 用网易云；其他平台用搜索结果 meta 兜底，无简介接口 */
+  async function artistDetail(id, platform = 'wy', meta = null) {
+    const pf = normPlatform(platform);
+    if (pf !== 'wy') {
+      // QQ / 酷狗没有稳定的歌手简介接口；用搜索卡片 meta + 歌曲数构造详情
+      return {
+        id, name: (meta && meta.name) || '', cover: fixCover((meta && meta.cover) || ''),
+        alias: (meta && meta.alias) || [], desc: '',
+        musicSize: (meta && meta.musicSize) || 0, albumSize: (meta && meta.albumSize) || 0,
+        identifyTags: [], platform: pf
+      };
+    }
+    try {
+      const res = await call('/artist/detail', { id: Number(id) });
+      const d = (res && res.data) || {};
+      const a = d.artist || {};
+      const data = (d.identifyTags || []).map(t => t.title || t).filter(Boolean);
+      // 网易云 artist/detail 的封面在 cover / avatar 字段（部分老版本叫 picUrl），
+      // 且多为 http://pN.music.126.net 链接，需升级 https 否则被混合内容拦截
+      const rawCover = a.cover || a.avatar || a.picUrl || '';
+      return {
+        id: a.id || Number(id), name: a.name || '', cover: fixCover(rawCover),
+        alias: (a.alias || []).filter(Boolean),
+        desc: a.briefDesc || '', musicSize: a.musicSize || 0, albumSize: a.albumSize || 0,
+        identifyTags: data.length ? data : ((a.identifyTag && [a.identifyTag]) || []),
+        platform: 'wy'
+      };
+    } catch (e) { return null; }
+  }
+
+  /** 把网易云原始歌曲（ar/al 结构）归一化为播放器统一结构 */
+  function normalizeWySong(raw) {
+    if (!raw) return null;
+    const al = raw.al || raw.album || {};
+    const ar = raw.ar || raw.artists || [];
+    const artists = ar.map(a => a && a.name).filter(Boolean);
+    return {
+      id: raw.id, title: raw.name || '未知歌曲',
+      artists, artist: artists.join(' / '),
+      album: al.name || '', cover: fixCover(al.picUrl || ''),
+      duration: raw.dt || 0, tags: inferTags(raw.name || '', al.name || ''),
+      source: 'wy', songId: raw.id, raw: raw
+    };
+  }
+
+  /** 歌手热门歌曲（分页）：wy 走网易云；tx/kg 走主进程，返回统一歌曲结构数组 */
+  async function artistSongs(id, limit = 50, offset = 0, platform = 'wy', name = '') {
+    const pf = normPlatform(platform);
+    if (pf !== 'wy') {
+      // QQ musicu 搜索偶发限流/冷启动返回空，重试 3 次
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt) await new Promise(r => setTimeout(r, 500 * attempt));
+        try {
+          const res = await window.melody.artistSongs(id, name, pf, limit);
+          const list = (res && res.list) || [];
+          if (list.length) return list.map(s => normalizeForeignSong({ ...s, source: pf })).filter(Boolean);
+        } catch (e) { /* 重试 */ }
+      }
+      return [];
+    }
+    try {
+      const res = await call('/artist/songs', { id: Number(id), limit, offset });
+      const list = (res && res.songs) || [];
+      return list.map(normalizeWySong).filter(Boolean);
+    } catch (e) { return []; }
+  }
+
+  /** 歌手专辑（分页）：返回 [{ id, name, cover, size, year, type, platform }] */
+  async function artistAlbums(id, limit = 60, offset = 0, platform = 'wy') {
+    const pf = normPlatform(platform);
+    if (pf !== 'wy') {
+      try {
+        const res = await window.melody.artistAlbums(id, pf, limit);
+        const list = (res && res.list) || [];
+        return list.map(a => ({
+          id: a.id, name: a.name || '未知专辑', cover: fixCover(a.cover || ''),
+          size: a.size || 0, year: a.year || '', type: a.type || '', alias: a.alias || [], platform: pf
+        })).filter(a => a.id);
+      } catch (e) { return []; }
+    }
+    try {
+      const res = await call('/artist/album', { id: Number(id), limit, offset });
+      const list = (res && res.hotAlbums) || [];
+      return list.map(a => ({
+        id: a.id, name: a.name || '未知专辑', cover: fixCover(a.picUrl || ''),
+        size: a.size || 0, year: a.year || '', type: a.type || '', alias: a.alias || [], platform: 'wy'
+      })).filter(a => a.id);
+    } catch (e) { return []; }
+  }
+
+  /** 专辑详情（含歌曲列表）：返回 { id, name, cover, desc, artist, artistId, publishTime, songs[], platform } */
+  async function albumDetail(id, platform = 'wy') {
+    const pf = normPlatform(platform);
+    if (pf !== 'wy') {
+      try {
+        const d = await window.melody.albumDetail(id, pf);
+        if (!d || !d.songs || !d.songs.length) return null;
+        return {
+          id, name: d.name || '未知专辑', cover: fixCover(d.cover || ''), desc: d.desc || '',
+          artist: d.artist || '', artistId: null, publishTime: d.publishTime || null,
+          songs: d.songs.map(s => normalizeForeignSong({ ...s, source: pf })).filter(Boolean),
+          platform: pf
+        };
+      } catch (e) { return null; }
+    }
+    try {
+      const res = await call('/album', { id: Number(id) });
+      const ab = (res && res.album) || {};
+      const ar = ab.artist || {};
+      const list = (res && res.songs) || [];
+      return {
+        id: ab.id || Number(id), name: ab.name || '未知专辑',
+        cover: fixCover(ab.picUrl || ''), desc: ab.description || '',
+        artist: ar.name || '', artistId: ar.id || null,
+        publishTime: ab.publishTime || null,
+        songs: list.map(normalizeWySong).filter(Boolean),
+        platform: 'wy'
+      };
+    } catch (e) { return null; }
+  }
+
+  /** 按 QQ 号拉取公开歌单（导入 QQ 音乐歌单用），返回 { ok, nickname, list, error } */
+  async function qqUserPlaylists(uin) {
+    try {
+      const res = await window.melody.qqUserPlaylists(uin);
+      if (res && res.ok) return res;
+      return { ok: false, nickname: '', list: [], error: (res && res.error) || '获取失败，请稍后再试' };
+    } catch (e) {
+      return { ok: false, nickname: '', list: [], error: (e && e.message) || '获取失败，请检查网络' };
+    }
+  }
+
   /** 推荐歌单（发现页） */
   async function personalizedPlaylists(limit = 18) {
     try {
@@ -494,13 +704,27 @@ const MusicAPI = (() => {
     return '';
   }
 
-  /** 封面补全：搜索结果无封面时跨平台补齐；song.force=true 时强制重取准确封面 */
+  /** 封面补全：搜索结果无封面时跨平台补齐；song.force=true 时强制重取准确封面。
+   *  内存缓存：同一首（歌名+歌手）在一次会话内只请求一次，列表多行重复出现时零开销 */
+  const coverCache = new Map();
+  const coverInflight = new Map(); // 防并发重复请求
   async function getCover(song) {
-    if (!song || !window.melody || !window.melody.lxCover) return song && song.cover || '';
-    try {
-      const res = await window.melody.lxCover(song);
-      return res && res.cover || song.cover || '';
-    } catch (e) { return song.cover || ''; }
+    const fallback = (song && song.cover) || '';
+    if (!song || !window.melody || !window.melody.lxCover) return fallback;
+    const key = String(song.title || '') + '|' + String(song.artist || '');
+    if (!song.force && coverCache.has(key)) return coverCache.get(key) || fallback;
+    if (coverInflight.has(key)) return coverInflight.get(key);
+    const p = (async () => {
+      try {
+        const res = await window.melody.lxCover(song);
+        const url = res && res.cover || fallback;
+        coverCache.set(key, url);
+        return url;
+      } catch (e) { return fallback; }
+      finally { coverInflight.delete(key); }
+    })();
+    coverInflight.set(key, p);
+    return p;
   }
 
   /* ---------- 网易云歌曲定位（评论/分享共用） ---------- */
@@ -735,7 +959,8 @@ const MusicAPI = (() => {
   }
 
   return {
-    search, searchBuiltin, searchPlaylists, personalizedPlaylists, treasurePlaylists, fmtPlayCount, playlistDetail,
+    search, searchBuiltin, searchPlaylists, personalizedPlaylists, treasurePlaylists, fmtPlayCount, playlistDetail, qqUserPlaylists,
+    searchArtists, locateArtistId, artistDetail, artistSongs, artistAlbums, albumDetail,
     getSongUrl, getSongUrlViaLX, getSongUrls, getLyric, getCover, fixCover, parseLyric, topSongs, getCharts,
     getComments, getShareText, findWySongId,
     buildCandidatePool, normalizeSong, inferTags, findDemoSubstitute,

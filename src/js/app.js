@@ -143,7 +143,7 @@ const App = (() => {
         <div class="idx">${playing ? '♪' : idx + 1}</div>
         <div class="song-main">
           <button class="song-cover-btn" data-act="detail" title="查看歌曲封面与歌词">
-            ${song.cover ? `<img class="song-cover" src="${esc(song.cover)}" loading="lazy" onerror="this.style.display='none'">` : '<span class="song-cover-ph">♪</span>'}
+            ${song.cover ? `<img class="song-cover" src="${esc(song.cover)}" loading="lazy" decoding="async" onerror="this.style.display='none'">` : '<span class="song-cover-ph">♪</span>'}
           </button>
           <div class="song-name" title="${esc(song.title)}">${esc(song.title)}${reasonHTML}</div>
         </div>
@@ -161,6 +161,7 @@ const App = (() => {
           <button class="mini-btn" data-act="addpl" title="加入歌单">
             <svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M3 10h12v2H3zm0-4h12v2H3zm0 8h8v2H3zm14-1v3h-3v2h3v3h2v-3h3v-2h-3v-3z"/></svg>
           </button>
+          ${showReason ? `<button class="mini-btn dislike-btn" data-act="dislike" title="不感兴趣，减少此类推荐"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm5 11H7v-2h10v2z"/></svg></button>` : ''}
         </div>
       </div>`;
   }
@@ -187,6 +188,13 @@ const App = (() => {
             showToast('已添加到播放列表');
           } else if (btn.dataset.act === 'addpl') {
             openAddToPlaylist(song);
+          } else if (btn.dataset.act === 'dislike') {
+            Store.addDislike(song);
+            row.style.transition = 'opacity .25s, transform .25s';
+            row.style.opacity = '0';
+            row.style.transform = 'translateX(20px)';
+            setTimeout(() => row.remove(), 240);
+            showToast('已减少此类推荐');
           } else if (btn.dataset.act === 'removepl' && opts.playlistId) {
             Store.removeSongFromPlaylist(opts.playlistId, song.songId || song.id);
             showToast('已从歌单移除');
@@ -247,7 +255,7 @@ const App = (() => {
     return `
       <div class="chart-row" data-idx="${idx}">
         <span class="cr-num ${idx < 3 ? 'top' : ''}">${idx + 1}</span>
-        <div class="cr-cover">${song.cover ? `<img src="${esc(song.cover)}" loading="lazy" onerror="this.style.display='none'">` : '<span>♪</span>'}</div>
+        <div class="cr-cover">${song.cover ? `<img src="${esc(song.cover)}" loading="lazy" decoding="async" onerror="this.style.display='none'">` : '<span>♪</span>'}</div>
         <div class="cr-info">
           <div class="cr-name" title="${esc(song.title)}">${esc(song.title)}</div>
           <div class="cr-artist" title="${esc(song.artist)}">${esc(song.artist)}</div>
@@ -267,8 +275,8 @@ const App = (() => {
       const pool = dedupeSongs(await ensureCandidatePool());
       const events = Store.getEvents();
       const favorites = Store.getFavorites();
-      // 15% 探索度：大部分根据口味推，少量热歌惊喜
-      songs = Recommender.recommend(pool, events, favorites, 30, 0.15);
+      // 15% 探索度：大部分根据口味推，少量热歌惊喜；负反馈降权
+      songs = Recommender.recommend(pool, events, favorites, 30, 0.15, Store.getDislikes());
     } catch (e) { console.error('daily discover failed', e); }
     if (!songs.length) {
       // 无画像时兜底：热门经典
@@ -354,7 +362,7 @@ const App = (() => {
         if (!grid) return;
         grid.innerHTML = pls.map((p, i) => `
           <div class="treasure-card" data-pidx="${i}" title="${esc(p.name)}${p.creator ? '\n创建者: ' + p.creator : ''}">
-            <div class="tc-cover">${p.cover ? `<img src="${esc(p.cover)}" loading="lazy">` : '<span>♪</span>'}
+            <div class="tc-cover">${p.cover ? `<img src="${esc(p.cover)}" loading="lazy" decoding="async">` : '<span>♪</span>'}
               <span class="tc-count"><svg viewBox="0 0 24 24" width="10" height="10"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>${MusicAPI.fmtPlayCount(p.playCount)}</span>
             </div>
             <div class="tc-name" title="${esc(p.name)}">${esc(p.name)}</div>
@@ -457,6 +465,40 @@ const App = (() => {
   }
 
   /** 渲染歌单搜索结果（卡片网格，支持多平台） */
+  /** 搜索结果：歌手卡片网格（头像圆形 + 名字 + 别名 + 歌曲/专辑数） */
+  function renderArtistResults(artists, keyword, resultBox) {
+    if (!artists || !artists.length) {
+      resultBox.innerHTML = `<div class="empty-state"><h3>没有找到相关歌手</h3><p>换个关键词试试，比如「周杰伦」「林俊杰」「Taylor Swift」</p></div>`;
+      return;
+    }
+    resultBox.innerHTML = `
+      <div class="pl-result-head">共找到 ${artists.length} 位歌手 · 来自${plPlatformLabel(currentArtistPlatform)} · 点开查看歌曲与专辑</div>
+      <div class="artist-result-grid">
+        ${artists.map((a, idx) => {
+          const pf = a.platform || currentArtistPlatform;
+          return `<div class="artist-card" data-artistid="${esc(a.id)}" data-idx="${idx}" data-platform="${esc(pf)}">
+            <div class="artist-avatar">
+              ${a.cover
+                ? `<img src="${esc(a.cover)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling.style.display=''">`
+                  + `<span class="artist-initial" style="display:none">${esc(String(a.name || '♪').slice(0, 1))}</span>`
+                : `<span class="artist-initial">${esc(String(a.name || '♪').slice(0, 1))}</span>`}
+              <span class="artist-plat-badge">${esc(plPlatformLabel(pf))}</span>
+            </div>
+            <div class="artist-card-name" title="${esc(a.name)}">${esc(a.name)}</div>
+            <div class="artist-card-alias">${esc((a.alias || []).slice(0, 2).join(' · '))}</div>
+            <div class="artist-card-meta">${a.musicSize ? a.musicSize + ' 首歌曲' : ''}${a.albumSize ? ' · ' + a.albumSize + ' 张专辑' : ''}</div>
+          </div>`;
+        }).join('')}
+      </div>`;
+    $$('.artist-card').forEach(card => {
+      card.addEventListener('click', () => {
+        const idx = parseInt(card.dataset.idx);
+        const a = artists[idx];
+        openArtistView(a.id, 'songs', a.platform || currentArtistPlatform, a);
+      });
+    });
+  }
+
   function renderPlaylistResults(pls, keyword, resultBox) {
     const label = plPlatformLabel(currentPlPlatform);
     if (!pls || !pls.length) {
@@ -556,13 +598,237 @@ const App = (() => {
     content.scrollTop = 0;
   }
 
+  /* ---------- 歌手详情（热门歌曲 + 专辑） ---------- */
+  let artistViewState = null; // { id, tab, songs, albums, loaded }
+  let currentAlbumId = null;  // 当前专辑页 id，供歌曲详情返回时定位
+  let currentAlbumPlatform = 'wy'; // 当前专辑页平台，供歌曲详情返回时定位
+
+  async function openArtistView(id, tab, platform, meta, from) {
+    if (!id) return;
+    const pf = platform || 'wy';
+    const src = from || (currentView === 'detail' ? 'detail' : 'search');
+    currentView = 'artist';
+    exitImmersive();
+    $$('.nav-item').forEach(n => n.classList.remove('active'));
+    tab = tab || 'songs';
+    const st = artistViewState && String(artistViewState.id) === String(id) && artistViewState.platform === pf ? artistViewState : null;
+    artistViewState = {
+      id, tab, platform: pf, from: src,
+      meta: meta || (st && st.meta) || null,
+      songs: st ? st.songs : null,
+      albums: st ? st.albums : null,
+      detail: st ? st.detail : null
+    };
+    content.innerHTML = `
+      <div class="artist-page">
+        <button class="detail-back" id="artistBack" title="返回"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>返回</button>
+        <div class="artist-hero" id="artistHero">
+          <div class="ah-avatar" id="artistAvatar"><span>♪</span></div>
+          <div class="ah-info">
+            <h1 id="artistName">歌手</h1>
+            <div class="ah-alias" id="artistAlias"></div>
+            <div class="ah-tags" id="artistTags"></div>
+            <div class="ah-meta" id="artistMeta"></div>
+            <div class="ah-actions">
+              <button class="hero-btn" id="artistPlayAll"><svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M8 5v14l11-7z"/></svg> 播放热门歌曲</button>
+            </div>
+          </div>
+        </div>
+        <div class="artist-desc" id="artistDesc" style="display:none"></div>
+        <div class="artist-tabs">
+          <button class="artist-tab${tab === 'songs' ? ' active' : ''}" data-tab="songs">热门歌曲</button>
+          <button class="artist-tab${tab === 'albums' ? ' active' : ''}" data-tab="albums">专辑</button>
+          <button class="artist-tab${tab === 'intro' ? ' active' : ''}" data-tab="intro">简介</button>
+        </div>
+        <div id="artistTabContent"><div class="loading-small">正在加载歌手资料...</div></div>
+      </div>`;
+
+    $('#artistBack').addEventListener('click', () => {
+      if (artistViewState && artistViewState.from === 'detail' && detailSong) {
+        // 从歌曲详情页的歌手名点进来，返回详情页
+        openSongDetail(detailSong, null);
+      } else {
+        // 回到歌手搜索结果（用缓存秒出，不重复打接口）
+        doSearch(currentSearchKeyword, currentSearchSource, 'artist');
+      }
+    });
+    $$('.artist-tab').forEach(t => t.addEventListener('click', () => {
+      if (artistViewState.tab === t.dataset.tab) return;
+      artistViewState.tab = t.dataset.tab;
+      $$('.artist-tab').forEach(x => x.classList.toggle('active', x.dataset.tab === artistViewState.tab));
+      renderArtistTab();
+    }));
+    $('#artistPlayAll').addEventListener('click', () => {
+      const list = artistViewState.songs || [];
+      if (!list.length) { showToast('热门歌曲还没加载好'); return; }
+      Player.setQueue(list, 0); updatePlayerBar(); showToast('开始播放热门歌曲');
+    });
+
+    // 并行加载歌手详情 + 歌曲 + 专辑（QQ/酷狗走各自接口，网易云走原 API）
+    const artistName = (artistViewState.meta && artistViewState.meta.name) || '';
+    const [detail, songs, albums] = await Promise.all([
+      st && st.detail ? Promise.resolve(st.detail) : MusicAPI.artistDetail(id, pf, artistViewState.meta),
+      st && st.songs ? Promise.resolve(st.songs) : MusicAPI.artistSongs(id, 50, 0, pf, artistName),
+      st && st.albums ? Promise.resolve(st.albums) : MusicAPI.artistAlbums(id, 60, 0, pf)
+    ]);
+    if (currentView !== 'artist' || !artistViewState || String(artistViewState.id) !== String(id)) return;
+    artistViewState.detail = detail;
+    artistViewState.songs = songs || [];
+    artistViewState.albums = albums || [];
+
+    // 头部信息
+    const name = (detail && detail.name) || artistName || '';
+    $('#artistName').textContent = name || '歌手';
+    $('#artistAlias').textContent = (detail && detail.alias || []).slice(0, 3).join(' · ');
+    $('#artistTags').innerHTML = (detail && detail.identifyTags || []).slice(0, 3).map(t => `<span class="ah-tag">${esc(t)}</span>`).join('');
+    const metaLines = [];
+    if (pf !== 'wy') metaLines.push(plPlatformLabel(pf));
+    if (detail && detail.musicSize) metaLines.push(detail.musicSize + ' 首歌曲');
+    else if (songs && songs.length) metaLines.push('热门 ' + songs.length + ' 首');
+    if (detail && detail.albumSize) metaLines.push(detail.albumSize + ' 张专辑');
+    else if (albums && albums.length) metaLines.push('专辑 ' + albums.length + ' 张');
+    $('#artistMeta').textContent = metaLines.join(' · ');
+    const cover = (detail && detail.cover) || (artistViewState.meta && artistViewState.meta.cover);
+    const av = $('#artistAvatar');
+    if (cover) {
+      av.innerHTML = `<img src="${esc(cover)}" alt="歌手" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling&&(this.nextElementSibling.style.display='')">`
+        + `<span style="display:none">${esc((name || '♪').slice(0, 1))}</span>`;
+    } else {
+      av.innerHTML = `<span>${esc((name || '♪').slice(0, 1))}</span>`;
+    }
+    const descEl = $('#artistDesc');
+    if (detail && detail.desc) { descEl.textContent = detail.desc; descEl.style.display = ''; } else descEl.style.display = 'none';
+    document.title = (name || '歌手') + ' - AX Music';
+    renderArtistTab();
+    content.scrollTop = 0;
+  }
+
+  function renderArtistTab() {
+    if (!artistViewState || currentView !== 'artist') return;
+    const box = $('#artistTabContent');
+    if (!box) return;
+    const tab = artistViewState.tab;
+    const songs = artistViewState.songs || [];
+    const albums = artistViewState.albums || [];
+    if (tab === 'songs') {
+      if (!songs.length) { box.innerHTML = `<div class="empty-state"><h3>暂无热门歌曲</h3><p>换个歌手试试</p></div>`; return; }
+      box.innerHTML = `<div class="song-list">
+        <div class="list-header"><span>#</span><span>歌曲</span><span>歌手</span><span>专辑</span><span>时长</span><span></span></div>
+        ${songs.map((s, i) => songRowHTML(s, i)).join('')}
+      </div>`;
+      // 歌手页歌曲已自带网易云官方封面，不走搜索页的封面校正通道（避免 lastSearchResults 索引错乱）
+      bindSongRows(songs);
+    } else if (tab === 'albums') {
+      if (!albums.length) { box.innerHTML = `<div class="empty-state"><h3>暂无专辑</h3><p>换个歌手试试</p></div>`; return; }
+      // 性能：网易云 picUrl 是原图（可达 3000px+），一批 60 张同时解码会明显卡顿。
+      // 1) 缩略图参数把体积/解码开销降到 240px；2) data-src 分批挂载，每批 8 张错峰加载。
+      const thumbOf = u => {
+        const s = String(u || '');
+        if (!s) return '';
+        if (/music\.126\.net/.test(s)) return s + (s.includes('?') ? '&' : '?') + 'param=240y240';
+        return s;
+      };
+      box.innerHTML = `<div class="album-grid">
+        ${albums.map(a => `<div class="album-card" data-albumid="${esc(a.id)}">
+          <div class="album-cover">
+            ${a.cover ? `<img decoding="async" loading="lazy" data-src="${esc(thumbOf(a.cover))}" referrerpolicy="no-referrer" onerror="this.style.display='none'">` : '<span>♪</span>'}
+          </div>
+          <div class="album-card-name" title="${esc(a.name)}">${esc(a.name)}</div>
+          <div class="album-card-meta">${a.size ? a.size + ' 首' : ''}${a.year ? ' · ' + esc(a.year) : ''}${a.type ? ' · ' + esc(a.type) : ''}</div>
+        </div>`).join('')}
+      </div>`;
+      const gridImgs = $$('#artistTabContent .album-cover img[data-src]');
+      let gi = 0;
+      (function loadCoverBatch() {
+        const end = Math.min(gi + 8, gridImgs.length);
+        for (; gi < end; gi++) { gridImgs[gi].src = gridImgs[gi].dataset.src; gridImgs[gi].removeAttribute('data-src'); }
+        if (gi < gridImgs.length) setTimeout(loadCoverBatch, 50);
+      })();
+      const apf = artistViewState.platform || 'wy';
+      $$('.album-card').forEach(card => card.addEventListener('click', () => openAlbumView(card.dataset.albumid, apf)));
+    } else if (tab === 'intro') {
+      const d = artistViewState.detail || {};
+      box.innerHTML = `<div class="artist-intro">
+        <h3>${esc(d.name || '歌手')} 简介</h3>
+        <p>${esc(d.desc || '暂无简介')}</p>
+        ${(d.alias || []).length ? `<p class="intro-alias">别名：${esc(d.alias.join(' / '))}</p>` : ''}
+      </div>`;
+    }
+  }
+
+  /* ---------- 专辑详情（歌曲列表，可整张播放） ---------- */
+  async function openAlbumView(id, platform) {
+    if (!id) return;
+    const apf = platform || 'wy';
+    currentAlbumId = id;
+    currentAlbumPlatform = apf;
+    currentView = 'album';
+    exitImmersive();
+    $$('.nav-item').forEach(n => n.classList.remove('active'));
+    content.innerHTML = `
+      <div class="playlist-page album-page">
+        <button class="detail-back" id="albumBack" title="返回"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>返回</button>
+        <div class="playlist-hero">
+          <div class="ph-cover" id="albumCover"><span>♪</span></div>
+          <div class="ph-info">
+            <h1 id="albumName">专辑</h1>
+            <p class="ph-sub" id="albumSub"></p>
+            <div class="ph-actions">
+              <button class="hero-btn" id="albumPlayAll"><svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M8 5v14l11-7z"/></svg> 播放全部</button>
+              <button class="hero-btn ghost" id="albumCollect">＋ 收藏到我的歌单</button>
+              <span class="ph-count" id="albumCount"></span>
+            </div>
+          </div>
+        </div>
+        <div id="albumSongList"><div class="loading-small">正在加载专辑...</div></div>
+      </div>`;
+    $('#albumBack').addEventListener('click', () => {
+      if (artistViewState && artistViewState.id) {
+        openArtistView(artistViewState.id, 'albums', artistViewState.platform, artistViewState.meta, artistViewState.from);
+      } else renderDiscover();
+    });
+    const detail = await MusicAPI.albumDetail(id, apf);
+    if (currentView !== 'album') return;
+    if (!detail || !detail.songs || !detail.songs.length) {
+      $('#albumSongList').innerHTML = `<div class="empty-state"><h3>专辑加载失败</h3><p>请稍后重试</p></div>`;
+      return;
+    }
+    if (detail.cover) $('#albumCover').innerHTML = `<img src="${esc(detail.cover)}" referrerpolicy="no-referrer" onerror="this.parentElement.classList.add('ph-fallback');this.remove()">`;
+    $('#albumName').textContent = detail.name;
+    $('#albumSub').textContent = `[ ${detail.artist || '未知歌手'}${detail.publishTime ? ' · ' + new Date(detail.publishTime).toLocaleDateString('zh-CN') : ''} ]`;
+    $('#albumCount').textContent = `共 ${detail.songs.length} 首`;
+    $('#albumSongList').innerHTML = `<div class="song-list">
+      <div class="list-header"><span>#</span><span>歌曲</span><span>歌手</span><span>专辑</span><span>时长</span><span></span></div>
+      ${detail.songs.map((s, i) => songRowHTML(s, i)).join('')}
+    </div>`;
+    bindSongRows(detail.songs);
+    $('#albumPlayAll').addEventListener('click', () => {
+      Player.setQueue(detail.songs, 0); updatePlayerBar(); showToast('开始播放专辑');
+    });
+    const collect = $('#albumCollect');
+    collect.addEventListener('click', () => {
+      const base = String(detail.name || '收藏的专辑').slice(0, 34);
+      let name = base, n = 2;
+      while (Store.getPlaylists().some(p => p.name === name)) name = base + ' (' + (n++) + ')';
+      const pl = Store.createPlaylist(name);
+      let added = 0;
+      detail.songs.forEach(s => { const r = Store.addSongToPlaylist(pl.id, s); if (r && r.ok) added++; });
+      collect.textContent = '✓ 已收藏';
+      collect.disabled = true;
+      collect.style.opacity = '.65';
+      showToast(added ? `已收藏到「${name}」· ${added} 首` : `「${name}」里的歌都已在我的歌单中`);
+    });
+    content.scrollTop = 0;
+  }
+
   /* ---------- 推荐视图 ---------- */
   async function renderRecommend() {
     currentView = 'recommend';
     $$('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === 'recommend'));
 
     const stats = Store.getStats();
-    const profile = (() => { Recommender.buildProfile(Store.getEvents(), Store.getFavorites()); return Recommender.getProfileSummary(); })();
+    const dislikes = Store.getDislikes();
+    const profile = (() => { Recommender.buildProfile(Store.getEvents(), Store.getFavorites(), dislikes); return Recommender.getProfileSummary(); })();
 
     content.innerHTML = `
       <div class="page-header" style="display:flex;align-items:center;justify-content:space-between">
@@ -583,6 +849,12 @@ const App = (() => {
         <div class="tag-cloud" id="profileTags">
           ${profile.topTags.length ? profile.topTags.map((t, i) => `<span class="tag-chip ${i < 3 ? 'hot' : ''}">${esc(t.tag)}</span>`).join('') : '<span class="tag-chip">还没有足够数据，多听几首歌吧</span>'}
         </div>
+        ${dislikes.length ? `<div class="neg-feedback">
+          <span class="neg-title">已减少推送</span>
+          ${profile.negTags.slice(0, 4).map(t => `<span class="tag-chip neg">${esc(t.tag)}</span>`).join('')}
+          ${profile.negArtists.slice(0, 3).map(a => `<span class="tag-chip neg">${esc(a.artist)}</span>`).join('')}
+          <span class="neg-count">${dislikes.length} 条反馈 · 推荐时降权</span>
+        </div>` : ''}
       </div>
       <div class="section-heading">
         <h2>为你推荐</h2>
@@ -614,7 +886,7 @@ const App = (() => {
       const events = Store.getEvents();
       const favorites = Store.getFavorites();
 
-      const songs = Recommender.recommend(pool, events, favorites, 40, exploreRate);
+      const songs = Recommender.recommend(pool, events, favorites, 40, exploreRate, Store.getDislikes());
       if (!songs.length) {
         listEl.innerHTML = '<div class="empty-state"><h3>暂时没有可推荐的歌曲</h3><p>请检查音源连接后重试</p></div>';
         return;
@@ -663,7 +935,7 @@ const App = (() => {
     const favorites = Store.getFavorites();
     const pool = dedupeSongs((await ensureCandidatePool()).concat(favorites));
     const exploreRate = parseInt($('#exploreSlider') ? $('#exploreSlider').value : 10) / 100;
-    return Recommender.recommend(pool, Store.getEvents(), favorites, 30, exploreRate);
+    return Recommender.recommend(pool, Store.getEvents(), favorites, 30, exploreRate, Store.getDislikes());
   }
 
   async function startRoaming() {
@@ -820,6 +1092,65 @@ const App = (() => {
     closeAddPl();
   }
 
+  /* ---------- 导入 QQ 音乐歌单 ---------- */
+  function openQQImport() {
+    const ov = $('#qqImportOverlay');
+    if (!ov) return;
+    const inp = $('#qqImportInput');
+    const list = $('#qqImportList');
+    if (inp) inp.value = '';
+    if (list) { list.style.display = 'none'; list.innerHTML = ''; }
+    ov.style.display = 'flex';
+    setTimeout(() => { if (inp) inp.focus(); }, 60);
+  }
+  function closeQQImport() {
+    const ov = $('#qqImportOverlay');
+    if (ov) ov.style.display = 'none';
+  }
+  async function doQQImportFetch() {
+    const inp = $('#qqImportInput');
+    const listEl = $('#qqImportList');
+    if (!inp || !listEl) return;
+    const uin = (inp.value || '').trim();
+    if (!/^\d{4,12}$/.test(uin)) { showToast('请输入正确的 QQ 号（纯数字）'); return; }
+    listEl.style.display = 'block';
+    listEl.innerHTML = '<div class="add-pl-empty">正在获取该 QQ 号的公开歌单...</div>';
+    const res = await MusicAPI.qqUserPlaylists(uin);
+    if (!res || !res.ok || !res.list || !res.list.length) {
+      listEl.innerHTML = `<div class="add-pl-empty">${esc((res && res.error) || '没有找到公开歌单')}<br>请确认对方已在 QQ 音乐「隐私设置」中公开了主页</div>`;
+      return;
+    }
+    listEl.innerHTML =
+      `<div class="add-pl-empty" style="padding:8px 10px 12px">用户「${esc(res.nickname || uin)}」的公开歌单，点击即可导入</div>` +
+      res.list.map(p => `<div class="qq-import-item" data-qqplid="${esc(p.id)}" data-qqplname="${esc(p.name)}">
+        ${p.cover ? `<img class="qq-import-cover" src="${esc(p.cover)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'">` : '<div class="qq-import-cover"></div>'}
+        <span class="add-pl-item-name">${esc(p.name)}</span>
+        <span class="add-pl-item-count">${p.count || 0} 首</span>
+      </div>`).join('');
+    $$('#qqImportList .qq-import-item').forEach(item => {
+      item.addEventListener('click', async () => {
+        const id = item.dataset.qqplid;
+        const fallbackName = item.dataset.qqplname;
+        if (!id) return;
+        item.style.opacity = '.55';
+        showToast('正在拉取歌单...');
+        let d = null;
+        try { d = await MusicAPI.playlistDetail(id, 'tx'); } catch (e) { d = null; }
+        if (!d || !d.songs || !d.songs.length) { showToast('歌单加载失败或为空，请重试'); item.style.opacity = ''; return; }
+        // 整份导入到我的歌单：重名自动编号，内部自动去重（与「收藏到我的歌单」一致）
+        const base = String(d.name || fallbackName || 'QQ 音乐歌单').slice(0, 34);
+        let name = base, n = 2;
+        while (Store.getPlaylists().some(p => p.name === name)) name = base + ' (' + (n++) + ')';
+        const pl = Store.createPlaylist(name);
+        let added = 0;
+        d.songs.forEach(s => { const r = Store.addSongToPlaylist(pl.id, s); if (r && r.ok) added++; });
+        closeQQImport();
+        showToast(added ? `已导入「${name}」· ${added} 首` : `「${name}」里的歌都已在我的歌单中`);
+        renderMyPlaylists();
+      });
+    });
+  }
+
   /* ---------- 我的歌单 ---------- */
   function renderMyPlaylists() {
     currentView = 'playlists';
@@ -834,6 +1165,7 @@ const App = (() => {
       <div class="pl-save-bar">
         <input id="plNameInput" class="pl-name-input" type="text" maxlength="40" placeholder="给新歌单起个名字（留空自动命名）">
         <button class="hero-btn" id="plCreateEmpty">＋ 新建空歌单</button>
+        <button class="hero-btn ghost" id="plImportQQ">导入 QQ 音乐歌单</button>
       </div>
       ${pls.length ? `<div class="my-pl-grid">${pls.map((pl, i) => {
         const songs = Array.isArray(pl.songs) ? pl.songs : [];
@@ -863,6 +1195,8 @@ const App = (() => {
       showToast(`已创建「${name}」`);
       renderPlaylistSongs(pl);
     });
+    const importQQBtn = $('#plImportQQ');
+    if (importQQBtn) importQQBtn.addEventListener('click', openQQImport);
 
     $$('.my-pl-card').forEach(card => {
       card.addEventListener('click', e => {
@@ -1067,9 +1401,11 @@ const App = (() => {
         const res = await window.melody.lxSourceSwitch(item.dataset.dir, item.dataset.file);
         closeSourceMenu();
         if (res && res.ok) {
-          showToast(res.ready ? '音源已切换：' + ((res.meta && res.meta.name) || item.dataset.file) : '音源已切换（脚本未就绪，请到设置查看日志）');
+          showToast(res.ready ? '音源已切换：' + ((res.meta && res.meta.name) || item.dataset.file)
+            : res.loadError ? '切换失败，脚本加载错误：' + res.loadError
+            : '音源已切换（脚本未就绪，请到设置查看日志）');
           // 同步刷新：侧边栏快切菜单 + 设置页音源列表（若在设置页）
-          await Promise.all([refreshSourceFooter(), refreshSourceList()]);
+          await Promise.all([refreshSourceFooter(), refreshSourceList(), refreshSourceStatus()]);
         } else {
           showToast('切换失败：' + ((res && res.error) || '未知错误'));
         }
@@ -1083,9 +1419,25 @@ const App = (() => {
     if (m) m.classList.remove('open');
   }
 
+  /** 刷新设置页「当前音源状态」卡（导入/切换后即时更新，元素不存在时跳过） */
+  async function refreshSourceStatus() {
+    let status = { ready: false, meta: null };
+    try { status = await window.melody.lxStatus(); } catch (e) {}
+    const meta = status.meta || {};
+    const set = (sel, v) => { const el = $(sel); if (el) el.textContent = v; };
+    set('#srcStatusName', meta.name || '未加载');
+    set('#srcStatusVersion', meta.version || '-');
+    set('#srcStatusAuthor', meta.author || '-');
+    const readyEl = $('#srcStatusReady');
+    if (readyEl) {
+      readyEl.textContent = status.ready ? '✓ 已就绪' : '✗ 未就绪';
+      readyEl.style.color = status.ready ? '#34c759' : '#ff3b30';
+    }
+    set('#srcStatusDesc', meta.desc || '');
+  }
+
   /** 刷新设置页音源列表（模块级：快切菜单与设置页共用，元素不存在时自动跳过） */
-  async function refreshSourceList() {
-    const el = $('#sourceList');
+  async function refreshSourceList() {    const el = $('#sourceList');
     if (!el) return;
     let list = [];
     let disabledCount = 0;
@@ -1110,8 +1462,10 @@ const App = (() => {
       showToast('正在切换音源...');
       const res = await window.melody.lxSourceSwitch(b.dataset.dir, b.dataset.file);
       if (res && res.ok) {
-        showToast(res.ready ? '音源已切换并生效' : '音源已切换（脚本未就绪，请查看运行日志）');
-        await Promise.all([refreshSourceList(), refreshSourceFooter()]);
+        showToast(res.ready ? '音源已切换并生效'
+          : res.loadError ? '切换失败，脚本加载错误：' + res.loadError
+          : '音源已切换（脚本未就绪，请查看运行日志）');
+        await Promise.all([refreshSourceList(), refreshSourceFooter(), refreshSourceStatus()]);
       } else {
         showToast('切换失败：' + ((res && res.error) || '未知错误'));
       }
@@ -1159,7 +1513,7 @@ const App = (() => {
 
       <div class="profile-card">
         <h3>✨ 动态效果</h3>
-        <p style="color:var(--text-sub);font-size:12px;margin-bottom:14px">画面里会有雨滴 / 雪花 / 落叶自然飘落，落到下方播放栏的上边缘并溅起、弹起、翻滚</p>
+        <p style="color:var(--text-sub);font-size:12px;margin-bottom:14px">画面里会有雨滴 / 雪花 / 樱花 / 落叶自然飘落，落到下方播放栏的上边缘并溅起、弹起、翻滚；低配电脑会自动减少粒子数量保持流畅</p>
         <div class="fx-grid">
           ${FX_MODES.map(f => `<div class="fx-card${f.id === fxMode ? ' active' : ''}" data-fx="${f.id}" title="${f.desc}">
             <span class="fx-icon">${f.icon}</span>
@@ -1180,12 +1534,12 @@ const App = (() => {
       <div class="profile-card">
         <h3>📦 当前音源状态</h3>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 24px;font-size:13px">
-          <div><span style="color:var(--text-sub)">名称：</span><b>${esc(meta.name || '未加载')}</b></div>
-          <div><span style="color:var(--text-sub)">版本：</span><b>${esc(meta.version || '-')}</b></div>
-          <div><span style="color:var(--text-sub)">作者：</span><b>${esc(meta.author || '-')}</b></div>
-          <div><span style="color:var(--text-sub)">状态：</span><b style="color:${status.ready ? '#34c759' : '#ff3b30'}">${status.ready ? '✓ 已就绪' : '✗ 未就绪'}</b></div>
+          <div><span style="color:var(--text-sub)">名称：</span><b id="srcStatusName">${esc(meta.name || '未加载')}</b></div>
+          <div><span style="color:var(--text-sub)">版本：</span><b id="srcStatusVersion">${esc(meta.version || '-')}</b></div>
+          <div><span style="color:var(--text-sub)">作者：</span><b id="srcStatusAuthor">${esc(meta.author || '-')}</b></div>
+          <div><span style="color:var(--text-sub)">状态：</span><b id="srcStatusReady" style="color:${status.ready ? '#34c759' : '#ff3b30'}">${status.ready ? '✓ 已就绪' : '✗ 未就绪'}</b></div>
         </div>
-        <div style="margin-top:12px;font-size:12px;color:var(--text-sub)">${esc(meta.desc || '')}</div>
+        <div id="srcStatusDesc" style="margin-top:12px;font-size:12px;color:var(--text-sub)">${esc(meta.desc || '')}</div>
       </div>
 
       <div class="profile-card">
@@ -1245,9 +1599,21 @@ const App = (() => {
 
     $('#importSourceBtn').addEventListener('click', async () => {
       const res = await window.melody.lxSourceImport();
-      if (res && res.imported) showToast(`已导入 ${res.imported} 个音源脚本`);
-      else if (res && res.error) showToast('导入失败：' + res.error);
-      await Promise.all([refreshSourceList(), refreshSourceFooter()]);
+      if (res && res.imported) {
+        // 主进程导入后已自动激活并加载新音源，这里只做提示与刷新
+        if (res.activated && res.activated.error) {
+          showToast(`「${res.activated.name}」加载失败，已恢复原音源（脚本可能与本机环境不兼容）`);
+        } else if (res.activated) {
+          showToast(res.activated.ready
+            ? `已导入并启用音源：${res.activated.name}`
+            : `已导入并启用「${res.activated.name}」，脚本初始化中，稍后自动就绪`);
+        } else {
+          showToast(`已导入 ${res.imported} 个音源脚本`);
+        }
+      } else if (res && res.error) {
+        showToast('导入失败：' + res.error);
+      }
+      await Promise.all([refreshSourceList(), refreshSourceFooter(), refreshSourceStatus()]);
     });
     refreshSourceList();
 
@@ -1294,14 +1660,17 @@ const App = (() => {
     { id: 'tx', label: 'QQ 音乐' },
     { id: 'kg', label: '酷狗音乐' }
   ];
+  // 歌手搜索平台（与歌单一致：网易云 / QQ 音乐 / 酷狗音乐）
+  const ARTIST_PLATFORMS = PLAYLIST_PLATFORMS;
   function plPlatformLabel(id) {
     const p = PLAYLIST_PLATFORMS.find(x => x.id === id);
     return p ? p.label : '网易云';
   }
   let currentSearchKeyword = '';
   let currentSearchSource = 'kg';
-  let currentSearchScope = 'song';   // song | playlist
+  let currentSearchScope = 'song';   // song | playlist | artist
   let currentPlPlatform = 'wy';      // 歌单搜索平台
+  let currentArtistPlatform = 'wy';  // 歌手搜索平台
   /** 搜索成功结果缓存：网络抖动时兜底，避免「有时候没结果、等会又有了」 */
   const searchResultCache = new Map();
   let lastSearchToken = 0;
@@ -1368,11 +1737,12 @@ const App = (() => {
               if (img.src !== url) { img.src = url; img.classList.remove('cover-broken'); img.style.display = ''; }
             } else {
               // 占位符 → 真封面
-              btn.innerHTML = `<img class="song-cover" src="${esc(url)}" loading="lazy" referrerpolicy="no-referrer" data-cover="${esc(url)}">`;
+              btn.innerHTML = `<img class="song-cover" src="${esc(url)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-cover="${esc(url)}">`;
             }
           });
-          // 正在播放的这首：底部栏/详情页封面同步换成校正后的官方图
-          if (isPlaying) updatePlayerBar();
+          // 正在播放的这首：底栏/详情页封面同步换成校正后的官方图
+          // （跳过 drawer 重建——高频回调里重建几十行播放列表 DOM 是卡顿来源）
+          if (isPlaying) updatePlayerBar(true);
         } catch (e) { /* 单行失败不阻塞后续 */ }
       }
     };
@@ -1431,13 +1801,17 @@ const App = (() => {
         <div class="search-bar-row">
           <div class="scope-tabs" id="scopeTabs">
             <button class="scope-tab${currentSearchScope === 'song' ? ' active' : ''}" data-scope="song">单曲</button>
+            <button class="scope-tab${currentSearchScope === 'artist' ? ' active' : ''}" data-scope="artist">歌手</button>
             <button class="scope-tab${currentSearchScope === 'playlist' ? ' active' : ''}" data-scope="playlist">歌单</button>
           </div>
-          <div class="source-tabs" id="sourceTabs"${currentSearchScope === 'playlist' ? ' style="display:none"' : ''}>
+          <div class="source-tabs" id="sourceTabs"${currentSearchScope === 'song' ? '' : ' style="display:none"'}>
             ${SEARCH_SOURCES.map(s => `<button class="source-tab${s.id === currentSearchSource ? ' active' : ''}" data-source="${s.id}">${s.label}</button>`).join('')}
           </div>
           <div class="pl-tabs" id="plTabs"${currentSearchScope === 'playlist' ? '' : ' style="display:none"'}>
             ${PLAYLIST_PLATFORMS.map(p => `<button class="pl-tab${p.id === currentPlPlatform ? ' active' : ''}" data-platform="${p.id}">${p.label}</button>`).join('')}
+          </div>
+          <div class="pl-tabs" id="artistPlatTabs"${currentSearchScope === 'artist' ? '' : ' style="display:none"'}>
+            ${ARTIST_PLATFORMS.map(p => `<button class="pl-tab${p.id === currentArtistPlatform ? ' active' : ''}" data-platform="${p.id}">${p.label}</button>`).join('')}
           </div>
         </div>
         <div id="searchResults"></div>`;
@@ -1460,15 +1834,25 @@ const App = (() => {
           doSearch(currentSearchKeyword, null, 'playlist');
         });
       });
+      $$('#artistPlatTabs .pl-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+          if (tab.dataset.platform === currentArtistPlatform) return;
+          currentArtistPlatform = tab.dataset.platform;
+          doSearch(currentSearchKeyword, null, 'artist');
+        });
+      });
       resultBox = $('#searchResults');
     } else {
       $$('#scopeTabs .scope-tab').forEach(t => t.classList.toggle('active', t.dataset.scope === currentSearchScope));
       $$('#sourceTabs .source-tab').forEach(t => t.classList.toggle('active', t.dataset.source === currentSearchSource));
       const st = $('#sourceTabs');
-      if (st) st.style.display = currentSearchScope === 'playlist' ? 'none' : '';
+      if (st) st.style.display = currentSearchScope === 'song' ? '' : 'none';
       const pt = $('#plTabs');
       if (pt) pt.style.display = currentSearchScope === 'playlist' ? '' : 'none';
       $$('#plTabs .pl-tab').forEach(t => t.classList.toggle('active', t.dataset.platform === currentPlPlatform));
+      const ap = $('#artistPlatTabs');
+      if (ap) ap.style.display = currentSearchScope === 'artist' ? '' : 'none';
+      $$('#artistPlatTabs .pl-tab').forEach(t => t.classList.toggle('active', t.dataset.platform === currentArtistPlatform));
     }
 
     // ---- 歌单搜索 ----
@@ -1478,6 +1862,17 @@ const App = (() => {
       try { pls = await MusicAPI.searchPlaylists(keyword.trim(), 24, currentPlPlatform); } catch (e) { pls = []; }
       if (searchToken !== lastSearchToken) return;
       renderPlaylistResults(pls, keyword, resultBox);
+      return;
+    }
+
+    // ---- 歌手搜索 ----
+    if (currentSearchScope === 'artist') {
+      const aLabel = plPlatformLabel(currentArtistPlatform);
+      resultBox.innerHTML = `<div class="loading-small">正在${aLabel}搜索歌手「${esc(keyword)}」...</div>`;
+      let artists = [];
+      try { artists = await MusicAPI.searchArtists(keyword.trim(), 30, currentArtistPlatform); } catch (e) { artists = []; }
+      if (searchToken !== lastSearchToken) return;
+      renderArtistResults(artists, keyword, resultBox);
       return;
     }
 
@@ -1570,12 +1965,62 @@ const App = (() => {
   let detailSong = null;
   let detailFromSearch = false;
   let detailFromView = 'discover';
+  let detailFromArtistId = null; // 从歌手页/专辑页进入详情时，返回用
+  let detailFromArtistPlatform = null;
+  let detailFromArtistMeta = null;
+  let detailFromArtistFrom = null;
+  let detailFromAlbumId = null;
+  let detailFromAlbumPlatform = null;
   let currentPlaylistDetailId = null;  // 当前打开的自建歌单，供详情页返回时定位
+
+  /**
+   * 从歌曲详情页的歌手名跳转到歌手页。
+   * 播放器里的歌曲通常只有歌手名字符串、没有歌手 id，所以先按名字做单曲搜索
+   * 精确定位真实歌手 id（/search type=1 比 type=100 歌手搜索可靠得多：
+   * 搜「宋冬野」时歌手搜索第一位是「马頔」，而单曲搜索能准确统计到 id=5073）。
+   * 定位不到时才回退到歌手页搜索，且绝不盲目取第一个结果。
+   */
+  async function openArtistFromSong(song) {
+    if (!song) return;
+    const name = (song.artists && song.artists[0]) || String(song.artist || '').split(/\s*\/\s*/)[0].trim();
+    if (!name) { showToast('这首歌没有歌手信息'); return; }
+    showToast(`正在查找歌手「${name}」...`);
+    // 1) 用单曲搜索按名字精确统计真实歌手 id（最可靠）
+    let located = null;
+    try { located = await MusicAPI.locateArtistId(name); } catch (e) { located = null; }
+    if (located && located.id) {
+      const meta = {
+        id: located.id, name: located.name || name,
+        cover: located.cover || '', alias: [], albumSize: 0, musicSize: 0, platform: 'wy'
+      };
+      openArtistView(located.id, 'songs', 'wy', meta, 'detail');
+      return;
+    }
+    // 2) 兜底：按歌曲来源平台做歌手搜索，只接受精确同名，不盲取 list[0]
+    const sp = song.source || (song.lx && song.lx.source) || '';
+    const platform = sp === 'tx' ? 'tx' : sp === 'kg' ? 'kg' : 'wy';
+    let list = [];
+    try { list = await MusicAPI.searchArtists(name, 30, platform); } catch (e) { list = []; }
+    if ((!list || !list.length) && platform !== 'wy') {
+      try { list = await MusicAPI.searchArtists(name, 30, 'wy'); } catch (e) { list = []; }
+    }
+    const norm = s => String(s || '').toLowerCase().replace(/\s+/g, '');
+    const hit = (list || []).find(a => norm(a.name) === norm(name));
+    if (!hit) { showToast('没找到这位歌手，试试搜索页'); return; }
+    openArtistView(hit.id, 'songs', hit.platform || platform, hit, 'detail');
+  }
+
   async function openSongDetail(song, list) {
     if (!song) return;
     detailSong = song;
     detailFromSearch = currentView === 'search';
     detailFromView = currentView;
+    detailFromArtistId = currentView === 'artist' && artistViewState ? artistViewState.id : null;
+    detailFromArtistPlatform = currentView === 'artist' && artistViewState ? artistViewState.platform : null;
+    detailFromArtistMeta = currentView === 'artist' && artistViewState ? artistViewState.meta : null;
+    detailFromArtistFrom = currentView === 'artist' && artistViewState ? artistViewState.from : null;
+    detailFromAlbumId = currentView === 'album' ? currentAlbumId : null;
+    detailFromAlbumPlatform = currentView === 'album' ? currentAlbumPlatform : null;
     currentView = 'detail';
     $$('.nav-item').forEach(n => n.classList.remove('active'));
 
@@ -1593,6 +2038,7 @@ const App = (() => {
     }
 
     const liked = Store.isFavorite(song.id);
+    const disliked = Store.hasDislike(song);
     content.innerHTML = `
       <div class="detail-page">
         <button class="detail-back" id="detailBack" title="返回"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>返回</button>
@@ -1603,7 +2049,7 @@ const App = (() => {
             </div>
             <div class="detail-meta">
               <h1 id="detailTitle">${esc(song.title)}</h1>
-              <p id="detailArtist">${esc(song.artist || '未知歌手')}${song.album ? ' · ' + esc(song.album) : ''}</p>
+              <p id="detailArtist"><span class="detail-artist-link" id="detailArtistLink" title="查看歌手主页">${esc(song.artist || '未知歌手')}</span>${song.album ? ' · ' + esc(song.album) : ''}</p>
               <div class="detail-actions">
                 <button class="dact dact-primary" id="detailPlay" title="播放这首歌">
                   <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
@@ -1620,6 +2066,10 @@ const App = (() => {
                 <button class="dact" id="detailAddPl" title="加入我的歌单">
                   <svg viewBox="0 0 24 24" width="19" height="19"><path fill="currentColor" d="M3 10h12v2H3zm0-4h12v2H3zm0 8h8v2H3zm14-1v3h-3v2h3v3h2v-3h3v-2h-3v-3z"/></svg>
                   <span>加入歌单</span>
+                </button>
+                <button class="dact${disliked ? ' disliked' : ''}" id="detailDislike" title="不感兴趣，之后减少此类风格的推荐"${disliked ? ' disabled' : ''}>
+                  <svg viewBox="0 0 24 24" width="19" height="19"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm5 11H7v-2h10v2z"/></svg>
+                  <span class="dact-label">${disliked ? '已减少推荐' : '不感兴趣'}</span>
                 </button>
               </div>
             </div>
@@ -1639,9 +2089,15 @@ const App = (() => {
         </div>
       </div>`;
 
+    const artistLinkEl = $('#detailArtistLink');
+    if (artistLinkEl) artistLinkEl.addEventListener('click', () => openArtistFromSong(song));
     $('#detailBack').addEventListener('click', () => {
       exitImmersive();
-      if (detailFromSearch && currentSearchKeyword && lastSearchResults.length) {
+      if (detailFromAlbumId && detailFromView === 'album') {
+        openAlbumView(detailFromAlbumId, detailFromAlbumPlatform);
+      } else if (detailFromArtistId && detailFromView === 'artist') {
+        openArtistView(detailFromArtistId, 'songs', detailFromArtistPlatform, detailFromArtistMeta, detailFromArtistFrom);
+      } else if (detailFromSearch && currentSearchKeyword && lastSearchResults.length) {
         doSearch(currentSearchKeyword, currentSearchSource);
       } else if (detailFromView === 'favorite') renderFavorites();
       else if (detailFromView === 'playlists') {
@@ -1668,6 +2124,15 @@ const App = (() => {
     });
     $('#detailShare').addEventListener('click', () => shareSong(song));
     $('#detailAddPl').addEventListener('click', () => openAddToPlaylist(song));
+    const dislikeBtn = $('#detailDislike');
+    if (dislikeBtn) dislikeBtn.addEventListener('click', () => {
+      Store.addDislike(song);
+      dislikeBtn.classList.add('disliked');
+      dislikeBtn.disabled = true;
+      const lb = dislikeBtn.querySelector('.dact-label');
+      if (lb) lb.textContent = '已减少推荐';
+      showToast('已标记不感兴趣，将减少此类推荐');
+    });
 
     // 歌词 / 评论 Tab 切换；评论每次打开都实时从网易云拉取
     let cmtLoadedFor = null;
@@ -1920,15 +2385,21 @@ const App = (() => {
   }
 
   /* ---------- 播放栏 ---------- */
-  function updatePlayerBar() {
+  let lastDrawerKey = '';
+  function updatePlayerBar(skipDrawer) {
     const song = Player.currentSong();
     if (song) {
       $('#barTitle').textContent = song.title;
       $('#barArtist').textContent = song.artist;
       const cover = $('#barCover');
-      cover.innerHTML = song.cover ? `<img src="${esc(song.cover)}" loading="lazy" referrerpolicy="no-referrer">` : '<svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>';
+      cover.innerHTML = song.cover ? `<img src="${esc(song.cover)}" loading="lazy" referrerpolicy="no-referrer" decoding="async">` : '<svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>';
       $('#barLike').classList.toggle('active', Store.isFavorite(song.id));
     }
+    // 播放队列没变时跳过 drawer 重建：封面校正等高频回调里全量重建
+    // 几十行 DOM 是搜索列表封面补全卡顿的主要来源
+    const key = song ? String(song.id) + '|' + Player.getCurrentIndex() + '|' + Player.getQueue().length : '';
+    if (skipDrawer && key === lastDrawerKey) return;
+    lastDrawerKey = key;
     updateDrawer();
   }
 
@@ -2043,15 +2514,21 @@ const App = (() => {
     }, 300);
   }
 
-  /* ---------- 动态效果（下雨 / 下雪 / 落叶，落到播放栏上边缘） ---------- */
+  /* ---------- 动态效果（下雨 / 下雪 / 樱花 / 落叶，落到播放栏上边缘） ---------- */
   const FX_MODES = [
     { id: 'none', name: '无', icon: '⚪', desc: '关闭动态效果' },
     { id: 'rain', name: '下雨', icon: '🌧', desc: '雨滴斜落，在播放栏上缘溅起水花' },
-    { id: 'snow', name: '下雪', icon: '❄', desc: '雪花飘落，落到播放栏上缘轻轻弹起、慢慢消融' },
+    { id: 'snow', name: '下雪', icon: '❄', desc: '雪花三层景深飘落，远处细密、近处有失焦光斑，落到播放栏上缘慢慢消融' },
+    { id: 'sakura', name: '樱花', icon: '🌸', desc: '粉色花瓣翻滚飘舞，翻转时有立体明暗，落到播放栏上缘打旋停歇' },
     { id: 'leaf', name: '落叶', icon: '🍂', desc: '落叶打着旋飘下，落在播放栏上缘翻滚停留' }
   ];
+  /** 各模式粒子基准数（低配机会按帧率自动乘以 quality 系数缩减） */
+  const FX_COUNTS = { rain: 70, snow: 70, sakura: 34, leaf: 14 };
   let fxCanvas = null, fxCtx = null, fxMode = 'none';
   let fxParticles = [], fxHits = [], fxRaf = 0, fxLastT = 0, fxT = 0;
+  let fxSnowDepth = 0; // 下雪模式：播放栏上缘的积雪厚度
+  // 低配机自适应：fxQuality 粒子系数（1 → .5 → .25），fxLock30 锁 30fps
+  let fxQuality = 1, fxLock30 = false, fxFrameSkip = 0, fxFpsSamples = 0, fxFpsAccum = 0;
 
   function fxGround() {
     const bar = $('#playerbar');
@@ -2079,12 +2556,40 @@ const App = (() => {
       x: Math.random() * (innerWidth + 160) - 80, y: y0,
       len: 11 + Math.random() * 14, sp: 780 + Math.random() * 460, a: .26 + Math.random() * .3
     };
-    if (mode === 'snow') return {
-      x: Math.random() * innerWidth, y: y0,
-      r: 1.6 + Math.random() * 2.3, sp: 42 + Math.random() * 52,
-      ph: Math.random() * 6.28, sw: 16 + Math.random() * 26, a: .55 + Math.random() * .45,
-      rot: Math.random() * 6.28, vr: (Math.random() - .5) * .9
-    };
+    if (mode === 'snow') {
+      // 三层景深（参考雪花飘舞素材）：远景细密雪点 / 中景柔白点 / 前景失焦 bokeh 光斑
+      const z = Math.random();
+      if (z > .92) {
+        // 前景大光斑：完全失焦的 bokeh，慢速大幅摇摆
+        return { x: Math.random() * innerWidth, y: y0, kind: 'bokeh',
+          r: 20 + Math.random() * 34, sp: 10 + Math.random() * 14,
+          ph: Math.random() * 6.28, sw: 30 + Math.random() * 44, a: .05 + Math.random() * .09 };
+      }
+      if (z > .68) {
+        // 中景：柔白点带光晕
+        return { x: Math.random() * innerWidth, y: y0, kind: 'mid',
+          r: 2 + Math.random() * 1.8, sp: 24 + Math.random() * 22,
+          ph: Math.random() * 6.28, sw: 14 + Math.random() * 20, a: .55 + Math.random() * .3 };
+      }
+      // 远景：细小清晰的雪点，量大、密集
+      return { x: Math.random() * innerWidth, y: y0, kind: 'far',
+        r: .8 + Math.random() * 1.3, sp: 15 + Math.random() * 18,
+        ph: Math.random() * 6.28, sw: 5 + Math.random() * 9, a: .3 + Math.random() * .4 };
+    }
+    if (mode === 'sakura') {
+      // 参考「樱花特效 very slow 预设」：圆润椭圆单瓣、远近层次、翻转出立体感、慢速飘落
+      const hues = fxPalette().sakura;
+      const z = .35 + Math.random() * .65; // 深度：控制大小 / 速度 / 透明度
+      const c = hues[(Math.random() * hues.length) | 0];
+      return {
+        x: Math.random() * innerWidth, y: y0, z,
+        sp: (20 + Math.random() * 26) * z, ph: Math.random() * 6.28,
+        sw: (22 + Math.random() * 40) * z,
+        rot: Math.random() * 6.28, vr: (Math.random() - .5) * 1.6,
+        flip: Math.random() * 6.28, vf: .5 + Math.random() * 1.2, // 绕长轴翻转的相位与速度
+        s: (4 + Math.random() * 7) * z, c, hi: fxMixWhite(c, .5), a: .55 + z * .4
+      };
+    }
     const hues = fxPalette().leaf;
     return {
       x: Math.random() * innerWidth, y: y0,
@@ -2107,6 +2612,7 @@ const App = (() => {
       rain: a => `rgba(174, 202, 236, ${a})`,
       snow: a => `rgba(255, 255, 255, ${a})`,
       leaf: ['#c98a3d', '#b9552f', '#d8a94e', '#8f9a3f', '#a86f43', '#cf6b35'],
+      sakura: ['#f6a5c2', '#f8bccf', '#f191b2', '#fdd3e0'],
       vein: 'rgba(110, 66, 28, .55)'
     } : {
       dark: false,
@@ -2114,35 +2620,19 @@ const App = (() => {
       rain: a => `rgba(59, 104, 176, ${Math.min(1, a * 1.25)})`,
       snow: a => `rgba(88, 128, 186, ${Math.min(1, a * 1.1)})`,
       leaf: ['#b06a1c', '#96431d', '#ad7714', '#67711b', '#84502a', '#a04a1a'],
+      // 浅色壁纸上浅粉几乎隐形：用更深的玫粉保证可见
+      sakura: ['#d9718f', '#c95f86', '#e39ab6', '#b95177'],
       vein: 'rgba(88, 50, 16, .65)'
     };
   }
 
-  /** 六瓣雪花晶体：主枝 + 对称侧枝，比圆点立体得多 */
-  function drawFlake(ctx, x, y, r, rot, color, alpha) {
-    ctx.save();
-    ctx.translate(x, y); ctx.rotate(rot);
-    ctx.globalAlpha = alpha;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(.8, r * .3);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const a = i * Math.PI / 3;
-      const dx = Math.cos(a) * r, dy = Math.sin(a) * r;
-      ctx.moveTo(0, 0);
-      ctx.lineTo(dx, dy);
-      // 主枝 55% 处向两侧伸出的侧枝
-      const bx = dx * .55, by = dy * .55;
-      const px = -Math.sin(a) * r * .34, py = Math.cos(a) * r * .34;
-      ctx.moveTo(bx, by); ctx.lineTo(bx + px, by + py);
-      ctx.moveTo(bx, by); ctx.lineTo(bx - px, by - py);
-    }
-    ctx.stroke();
-    // 中心一颗小芯
-    ctx.fillStyle = color;
-    ctx.beginPath(); ctx.arc(0, 0, Math.max(1, r * .22), 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
+  /** 颜色向白色混合（樱花瓣内圈晕染用） */
+  function fxMixWhite(hex, k) {
+    try {
+      const n = parseInt(hex.slice(1), 16);
+      const f = v => Math.round(v * (1 - k) + 255 * k);
+      return `rgb(${f((n >> 16) & 255)},${f((n >> 8) & 255)},${f(n & 255)})`;
+    } catch (e) { return '#ffffff'; }
   }
 
   /** 带叶尖、叶柄、叶脉与高光的叶片（尖端朝 +x） */
@@ -2180,14 +2670,86 @@ const App = (() => {
     ctx.restore();
   }
 
+  /**
+   * 樱花瓣（半瓣月牙状）：外缘大弧凸起、内缘浅凹收回成月牙，瓣尖微翘回勾、
+   * 瓣根收细，边角带卷曲弧度；flip 为绕长轴的翻转系数（0.16~1，侧看变细条、
+   * 正看是完整月牙），hi 为外缘受光的浅色晕染 + 内缘卷曲暗面。
+   */
+  function drawPetal(ctx, x, y, rot, size, color, alpha, flip, hi) {
+    const s = size;
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(rot);
+    ctx.scale(flip == null ? 1 : Math.max(.16, flip), 1);
+    ctx.globalAlpha = alpha;
+    // 月牙主体：外缘凸弧高耸，内缘浅凹收回，瓣尖回勾
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(-s, 0);
+    ctx.quadraticCurveTo(-s * .45, -s * .82, s * .28, -s * .64);
+    ctx.quadraticCurveTo(s * .78, -s * .42, s * .96, -s * .1);
+    // 瓣尖回勾（弯曲弧度）
+    ctx.quadraticCurveTo(s * 1.02, s * .02, s * .84, s * .1);
+    // 内缘浅凹收回（月牙的凹面）
+    ctx.quadraticCurveTo(s * .34, s * .16, -s * .12, s * .13);
+    ctx.quadraticCurveTo(-s * .62, s * .1, -s, 0);
+    ctx.fill();
+    if (hi) {
+      // 外缘受光晕染：上侧更亮
+      ctx.fillStyle = hi;
+      ctx.beginPath();
+      ctx.moveTo(-s * .55, -s * .1);
+      ctx.quadraticCurveTo(-s * .2, -s * .6, s * .3, -s * .5);
+      ctx.quadraticCurveTo(s * .6, -s * .34, s * .72, -s * .16);
+      ctx.quadraticCurveTo(s * .3, -s * .32, -s * .2, -s * .26);
+      ctx.quadraticCurveTo(-s * .45, -s * .18, -s * .55, -s * .1);
+      ctx.fill();
+      // 内缘阴影：模拟边缘卷曲的暗面
+      ctx.fillStyle = 'rgba(120, 30, 60, .16)';
+      ctx.beginPath();
+      ctx.moveTo(s * .8, s * .07);
+      ctx.quadraticCurveTo(s * .3, s * .13, -s * .1, s * .11);
+      ctx.quadraticCurveTo(-s * .5, s * .08, -s * .72, s * .02);
+      ctx.quadraticCurveTo(s * .2, s * .06, s * .8, s * .07);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function fxFrame(t) {
     fxRaf = requestAnimationFrame(fxFrame);
+    // 低配机自适应：每 ~2 秒统计一次平均帧率，持续掉帧则先减粒子、再锁 30fps
+    if (fxLastT) {
+      fxFpsAccum += (t - fxLastT); fxFpsSamples++;
+      if (fxFpsSamples >= 120) {
+        const avgFps = 1000 / (fxFpsAccum / fxFpsSamples);
+        fxFpsAccum = 0; fxFpsSamples = 0;
+        if (avgFps < 30 && fxQuality > .25) {
+          fxQuality = .25; fxLock30 = true; fxResizeParticles();
+          document.documentElement.classList.add('low-perf'); // 关闭实时模糊等高开销效果
+          console.log('[FX] 帧率过低(' + avgFps.toFixed(0) + 'fps)，粒子降至 25% 并锁定 30fps');
+        } else if (avgFps < 42 && fxQuality > .5) {
+          fxQuality = .5; fxResizeParticles();
+          console.log('[FX] 帧率偏低(' + avgFps.toFixed(0) + 'fps)，粒子减半');
+        }
+      }
+      if (fxLock30 && (++fxFrameSkip & 1)) return; // 锁 30fps：隔帧渲染，跳过的帧不画不清屏
+    }
     const dt = Math.min(.05, (t - fxLastT) / 1000 || .016);
     fxLastT = t; fxT = t;
     const g = fxGround(), ctx = fxCtx, mode = fxMode;
     const P = fxPalette();
     ctx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
     const wind = Math.sin(t / 2400) * 16 + Math.sin(t / 800) * 5;
+
+    // 下雪：播放栏上缘的积雪（慢慢长厚、又随时间缓慢消融，达到动态平衡）
+    if (mode === 'snow' && fxSnowDepth > .4) {
+      fxSnowDepth = Math.max(0, fxSnowDepth - dt * .04);
+      const sg = ctx.createLinearGradient(0, g - fxSnowDepth, 0, g);
+      sg.addColorStop(0, P.snow(.34));
+      sg.addColorStop(1, P.snow(.1));
+      ctx.fillStyle = sg;
+      ctx.fillRect(0, g - fxSnowDepth, fxCanvas.width, fxSnowDepth);
+    }
 
     for (const p of fxParticles) {
       if (mode === 'rain') {
@@ -2202,13 +2764,46 @@ const App = (() => {
         if (p.y >= g) { fxRainHit(p.x, g, wind); fxRespawn(p, mode, g); }
       } else if (mode === 'snow') {
         p.y += p.sp * dt;
+        p.x += wind * .3 * dt; // 随风缓漂，越层共享同一阵风
+        if (p.x < -80) p.x += innerWidth + 120; else if (p.x > innerWidth + 80) p.x -= innerWidth + 120;
         const sway = Math.sin(t / 1000 + p.ph) * p.sw;
-        p.rot += p.vr * dt;
-        drawFlake(ctx, p.x + sway, p.y, p.r * 2.1, p.rot, P.snow(p.a));
+        if (p.kind === 'bokeh') {
+          // 前景失焦光斑：径向渐变软边，中心稍亮
+          const gr = ctx.createRadialGradient(p.x + sway, p.y, 0, p.x + sway, p.y, p.r);
+          gr.addColorStop(0, P.snow(p.a * 1.6));
+          gr.addColorStop(.55, P.snow(p.a));
+          gr.addColorStop(1, P.snow(0));
+          ctx.fillStyle = gr;
+          ctx.beginPath(); ctx.arc(p.x + sway, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+        } else {
+          // 远景雪点带闪烁（像被光照到时一闪一闪），中景稳定
+          const tw = p.kind === 'far' ? .7 + .3 * Math.sin(t / 320 + p.ph * 3.1) : 1;
+          ctx.fillStyle = P.snow(p.a * tw);
+          ctx.beginPath(); ctx.arc(p.x + sway, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+          if (p.kind === 'mid') { // 中景点带一圈淡光晕
+            ctx.fillStyle = P.snow(p.a * .3);
+            ctx.beginPath(); ctx.arc(p.x + sway, p.y, p.r * 1.9, 0, Math.PI * 2); ctx.fill();
+          }
+        }
         if (p.y >= g) {
-          // 落到播放栏上缘：轻轻弹起一小下，再留一小片慢慢消融
-          fxHits.push({ type: 'flake', x: p.x + sway, y: g - 1, r: p.r * .8, life: 1.4 + Math.random() });
-          fxHits.push({ type: 'bounce', x: p.x + sway, y: g - 1, vx: (Math.random() - .5) * 36, vy: -(14 + Math.random() * 26), r: p.r * .6, life: .5 });
+          // 落到播放栏上缘：小雪点留一小片消融、中景轻弹一下；光斑直接淡出重生
+          if (p.kind !== 'bokeh') {
+            fxSnowDepth = Math.min(5, fxSnowDepth + .045); // 积雪慢慢长厚
+            fxHits.push({ type: 'flake', x: p.x + sway, y: g - 1, r: Math.min(p.r, 2.5), life: 1.2 + Math.random() });
+            if (p.kind === 'mid') fxHits.push({ type: 'bounce', x: p.x + sway, y: g - 1, vx: (Math.random() - .5) * 30, vy: -(12 + Math.random() * 20), r: p.r * .6, life: .45 });
+          }
+          fxRespawn(p, mode, g);
+        }
+      } else if (mode === 'sakura') {
+        p.y += (p.sp + Math.sin(t / 1000 + p.ph) * 8) * dt;
+        const sway = Math.sin(t / 1200 + p.ph) * p.sw;
+        p.rot += p.vr * dt;
+        p.flip += p.vf * dt;
+        const fw = Math.max(.16, Math.abs(Math.cos(p.flip)));
+        drawPetal(ctx, p.x + sway, p.y, p.rot + Math.sin(t / 800 + p.ph) * .6, p.s * 1.9, p.c, p.a, fw, p.hi);
+        if (p.y >= g) {
+          // 落到播放栏上缘：轻缓打旋停歇后淡出
+          fxHits.push({ type: 'sakura', x: p.x + sway, y: g - 2, rot: p.rot, s: p.s * 1.9, c: p.c, hi: p.hi, flip: fw, life: 2.4, vx: (Math.random() - .5) * 30 });
           fxRespawn(p, mode, g);
         }
       } else if (mode === 'leaf') {
@@ -2246,6 +2841,9 @@ const App = (() => {
         h.vy += 320 * dt; h.x += h.vx * dt; h.y += h.vy * dt;
         ctx.fillStyle = P.snow(Math.min(.8, h.life * 1.6));
         ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2); ctx.fill();
+      } else if (h.type === 'sakura') {
+        h.x += h.vx * dt; h.rot += .4 * dt;
+        drawPetal(ctx, h.x, h.y, h.rot, h.s, h.c, Math.min(.85, h.life * .45), h.flip, h.hi);
       } else if (h.type === 'leaf') {
         h.x += h.vx * dt; h.rot += .6 * dt;
         drawLeaf(ctx, h.x, h.y, h.rot, h.s, h.c, Math.min(.85, h.life * .5), P.vein);
@@ -2261,17 +2859,26 @@ const App = (() => {
     fxHits.push({ type: 'rain-ripple', x, y: g, w: 10 + Math.random() * 8, life: .5, max: .5 });
   }
 
+  /** 按当前 quality 系数调整粒子数量（只增删，不重建已有粒子） */
+  function fxResizeParticles() {
+    const target = Math.max(6, Math.round((FX_COUNTS[fxMode] || 40) * fxQuality));
+    if (fxParticles.length > target) fxParticles.length = target;
+    else while (fxParticles.length < target) fxParticles.push(fxSpawn(fxMode, false));
+  }
+
   function applyWeatherFx(mode) {
     if (!FX_MODES.some(m => m.id === mode)) mode = 'none';
     fxMode = mode;
-    cancelAnimationFrame(fxRaf); fxRaf = 0; fxHits = [];
+    cancelAnimationFrame(fxRaf); fxRaf = 0; fxHits = []; fxSnowDepth = 0;
+    // 切换模式时重置自适应状态（换模式可能只是上次机器负载高）
+    fxQuality = 1; fxLock30 = false; fxFrameSkip = 0; fxFpsSamples = 0; fxFpsAccum = 0;
+    document.documentElement.classList.remove('low-perf');
     if (mode === 'none') {
       if (fxCanvas) fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
       return;
     }
     ensureFxCanvas();
-    const counts = { rain: 85, snow: 65, leaf: 16 };
-    fxParticles = Array.from({ length: counts[mode] }, () => fxSpawn(mode, true));
+    fxParticles = Array.from({ length: FX_COUNTS[mode] || 40 }, () => fxSpawn(mode, true));
     fxLastT = performance.now();
     fxRaf = requestAnimationFrame(fxFrame);
   }
@@ -2387,6 +2994,15 @@ const App = (() => {
     if (addPlCreate) addPlCreate.addEventListener('click', doCreateAndAdd);
     const addPlNewName = $('#addPlNewName');
     if (addPlNewName) addPlNewName.addEventListener('keydown', e => { if (e.key === 'Enter') doCreateAndAdd(); });
+    // 导入 QQ 音乐歌单弹窗
+    const qqImportOv = $('#qqImportOverlay');
+    if (qqImportOv) qqImportOv.addEventListener('click', e => { if (e.target === qqImportOv) closeQQImport(); });
+    const qqImportCancel = $('#qqImportCancel');
+    if (qqImportCancel) qqImportCancel.addEventListener('click', closeQQImport);
+    const qqImportFetch = $('#qqImportFetch');
+    if (qqImportFetch) qqImportFetch.addEventListener('click', doQQImportFetch);
+    const qqImportInput = $('#qqImportInput');
+    if (qqImportInput) qqImportInput.addEventListener('keydown', e => { if (e.key === 'Enter') doQQImportFetch(); });
     // 播放栏「把当前歌曲加入歌单」
     const barAddPl = $('#barAddPl');
     if (barAddPl) barAddPl.addEventListener('click', () => {
@@ -2397,6 +3013,7 @@ const App = (() => {
     // Esc 关闭弹窗
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
+      if (qqImportOv && qqImportOv.style.display !== 'none') { closeQQImport(); return; }
       if (addPlOv && addPlOv.style.display !== 'none') { closeAddPl(); return; }
       if (currentView === 'immersive') exitImmersive();
     });

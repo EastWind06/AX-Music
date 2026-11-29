@@ -179,6 +179,7 @@ function scheduleSourceReload() {
 }
 
 function startLxSource() {
+  const result = { ok: false, ready: false, meta: null, error: '' };
   try {
     ensureSourceDirs();
     const { loadSource } = require('./lx-sandbox');
@@ -202,12 +203,15 @@ function startLxSource() {
         } catch (e) { /* 忽略持久化失败 */ }
       }
     }
-    if (!scriptPath) { console.log('[LXSource] 未找到任何音源脚本'); lxSource = null; lxMeta = null; return; }
+    if (!scriptPath) { console.log('[LXSource] 未找到任何音源脚本'); lxSource = null; lxMeta = null; result.error = '未找到任何音源脚本'; return result; }
     lxSource = loadSource(scriptPath, line => {
       if (isDev) console.log('[LX]', line);
     });
     const meta = lxSource.getMeta();
     lxMeta = meta && meta.meta;
+    result.ok = true;
+    result.ready = lxSource.ready();
+    result.meta = lxMeta;
     console.log('[LXSource] 已加载:', lxMeta && lxMeta.name, 'v' + (lxMeta && lxMeta.version),
       '平台:', Object.keys((meta && meta.sources) || {}).join(','),
       '脚本:', path.basename(scriptPath));
@@ -219,7 +223,12 @@ function startLxSource() {
   } catch (e) {
     console.error('[LXSource] 加载失败:', e.message);
     lxSource = null;
+    lxMeta = null; // 关键：清掉旧音源的 meta，避免状态卡继续显示已失效的旧音源
+    result.error = e.message;
+    // 脚本加载失败也可能与网络/环境有关，保留自动重试
+    scheduleSourceReload();
   }
+  return result;
 }
 
 /* ---------------- 窗口 ---------------- */
@@ -391,6 +400,33 @@ function httpJson(url, headers, timeout = 12000) {
   });
 }
 
+/** 简单 POST → JSON（form 表单体，走系统代理，自带超时与失败兜底） */
+function httpPostJson(url, headers, body, timeout = 12000) {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = v => { if (!done) { done = true; resolve(v); } };
+    try {
+      const { net } = require('electron');
+      const req = net.request({ method: 'POST', url, redirect: 'follow' });
+      Object.entries(headers || {}).forEach(([k, v]) => req.setHeader(k, v));
+      const timer = setTimeout(() => { try { req.abort(); } catch (e) { /* 已结束 */ } finish(null); }, timeout);
+      req.on('response', res => {
+        const chunks = [];
+        res.on('data', c => chunks.push(c));
+        res.on('end', () => {
+          clearTimeout(timer);
+          const text = Buffer.concat(chunks).toString('utf8');
+          try { finish(JSON.parse(text)); }
+          catch (e) { finish(null); }
+        });
+      });
+      req.on('error', (e) => { if (process.env.AX_DEBUG_NET) console.log('[netPostJson] error', e.message, String(url).slice(0, 80)); clearTimeout(timer); finish(null); });
+      req.write(body);
+      req.end();
+    } catch (e) { finish(null); }
+  });
+}
+
 function qqMusicu(req) {
   const payload = { comm: { ct: 19, cv: 1859, uin: '0' }, req };
   const url = 'https://u.y.qq.com/cgi-bin/musicu.fcg?data=' + encodeURIComponent(JSON.stringify(payload));
@@ -442,6 +478,28 @@ async function qqPlaylistDetail(id) {
     description: info.desc || (info.creator && info.creator.name ? 'by ' + info.creator.name : ''),
     songs
   };
+}
+
+/** QQ 音乐：按 QQ 号拉取公开歌单（免登录，仅对方公开主页可见的歌单） */
+async function qqUserPlaylists(uin) {
+  const j = await httpPostJson('https://c.y.qq.com/rsc/fcgi-bin/fcg_user_created_diss',
+    { 'User-Agent': UA_PC, Referer: 'https://y.qq.com/', 'Content-Type': 'application/x-www-form-urlencoded' },
+    'size=100&inCharset=utf8&outCharset=utf8&hostuin=' + encodeURIComponent(uin));
+  if (!j || j.code !== 0) return { ok: false, nickname: '', list: [], error: 'QQ 音乐接口响应异常' };
+  const data = j.data || {};
+  const nickname = String(data.hostname || '').trim();
+  // tid=0 / dirid=205 的是「QZone背景音乐」占位歌单，无法导入，直接过滤
+  const list = (Array.isArray(data.disslist) ? data.disslist : []).map(p => ({
+    id: String(p.tid || ''),
+    name: p.diss_name || '未命名歌单',
+    cover: String(p.diss_cover || '').replace(/^http:/, 'https:'),
+    description: nickname ? 'by ' + nickname : '',
+    count: p.song_cnt || 0,
+    playCount: p.listen_num || 0,
+    platform: 'tx'
+  })).filter(p => p.id && Number(p.id) > 0);
+  if (!nickname && !list.length) return { ok: false, nickname: '', list: [], error: '未找到该 QQ 号，或对方未公开主页' };
+  return { ok: true, nickname, list };
 }
 
 /** 酷狗音乐歌单搜索 */
@@ -509,6 +567,211 @@ async function kgPlaylistDetail(id) {
     name: meta.specialname || '',
     cover: String(meta.imgurl || '').replace('{size}', '300').replace(/^http:/, 'https:'),
     description: (meta.tags || []).map(t => t.tagname).filter(Boolean).join(' · '),
+    songs
+  };
+}
+
+/* ---------------- 歌手多平台抓取（QQ 音乐 / 酷狗音乐） ---------------- */
+/** QQ 音乐歌手搜索（SearchCgiService search_type=1） */
+async function qqArtistSearch(keyword, limit) {
+  const j = await qqMusicu({
+    module: 'music.search.SearchCgiService',
+    method: 'DoSearchForQQMusicDesktop',
+    param: { query: keyword, search_type: 1, num_per_page: limit, page_num: 1 }
+  });
+  const body = j && j.req && j.req.data && j.req.data.body;
+  const list = (body && body.singer && body.singer.list) || [];
+  return list.map(a => ({
+    id: String(a.singerID || a.singerMID || ''),
+    name: a.singerName || '未知歌手',
+    cover: String(a.singerPic || '').replace(/^http:/, 'https:'),
+    alias: [],
+    albumSize: a.albumNum || 0,
+    musicSize: a.songNum || 0,
+    platform: 'tx'
+  })).filter(a => a.id && a.id !== '0');
+}
+
+/** 酷狗歌手搜索（search/singer） */
+async function kgArtistSearch(keyword, limit) {
+  const url = 'http://mobilecdn.kugou.com/api/v3/search/singer?keyword=' + encodeURIComponent(keyword) +
+    '&page=1&pagesize=' + limit;
+  const j = await httpJson(url, { 'User-Agent': UA_MB, Referer: 'http://m.kugou.com/' });
+  const list = (j && j.data) || [];
+  return list.map(a => ({
+    id: String(a.singerid || ''),
+    name: a.singername || '未知歌手',
+    cover: '', // 酷狗歌手搜索接口无头像，用平台占位
+    alias: [],
+    albumSize: 0,
+    musicSize: 0,
+    platform: 'kg'
+  })).filter(a => a.id && a.id !== '0');
+}
+
+/** QQ 音乐歌手热门歌曲：用 search_type=0 按歌手名搜歌，再按 singerID 过滤归属 */
+async function qqArtistSongs(id, name, limit) {
+  const j = await qqMusicu({
+    module: 'music.search.SearchCgiService',
+    method: 'DoSearchForQQMusicDesktop',
+    // QQ 搜索接口 num_per_page 超过 60 会返回空，最多取 60
+    param: { query: name, search_type: 0, num_per_page: Math.max(1, Math.min(60, Math.max(limit, 40))), page_num: 1 }
+  });
+  const body = j && j.req && j.req.data && j.req.data.body;
+  const raw = (body && body.song && body.song.list) || [];
+  const sid = String(id);
+  // 优先取属于该歌手的歌（singer.id 精确匹配）；不足时用全部结果补足（避免空列表）
+  const own = raw.filter(s => (s.singer || []).some(x => String(x.id) === sid));
+  const pool = own.length ? own : raw;
+  return pool.slice(0, limit).map(s => {
+    const singers = (s.singer || []).map(x => x.name || x.title).filter(Boolean);
+    const albumMid = s.album && s.album.mid;
+    const mid = s.mid || s.songmid || '';
+    return {
+      id: mid || String(s.id || ''),
+      songmid: mid,
+      title: s.name || s.songname || s.title || '未知歌曲',
+      artist: singers.join(' / '),
+      album: (s.album && s.album.name) || '',
+      cover: albumMid ? 'https://y.qq.com/music/photo_new/T002R300x300M000' + albumMid + '.jpg' : '',
+      duration: (s.interval || 0) * 1000,
+      source: 'tx'
+    };
+  }).filter(s => s.title && s.title !== '未知歌曲');
+}
+
+/** QQ 音乐歌手专辑 */
+async function qqArtistAlbums(id, limit) {
+  const url = 'https://c.y.qq.com/v8/fcg-bin/fcg_v8_singer_album.fcg?singerid=' + encodeURIComponent(id) +
+    '&begin=0&num=' + limit + '&order=time';
+  const j = await httpJson(url, { 'User-Agent': UA_PC, Referer: 'https://y.qq.com/' });
+  const list = (j && j.data && j.data.list) || [];
+  return list.map(a => {
+    const mid = a.albumMID;
+    return {
+      id: String(a.albumID || mid || ''),
+      name: a.albumName || '未知专辑',
+      cover: mid ? 'https://y.qq.com/music/photo_new/T002R300x300M000' + mid + '.jpg' : '',
+      size: (a.latest_song && a.latest_song.song_count) || 0,
+      year: String(a.pubTime || '').slice(0, 4),
+      type: a.albumtype || '',
+      platform: 'tx'
+    };
+  }).filter(a => a.id);
+}
+
+/** 酷狗歌手热门歌曲（singer/song） */
+async function kgArtistSongs(id, limit) {
+  let raw = [];
+  for (let page = 1; page <= 2 && raw.length < limit; page++) {
+    const j = await httpJson('http://mobilecdn.kugou.com/api/v3/singer/song?singerid=' + encodeURIComponent(id) +
+      '&page=' + page + '&pagesize=50', { 'User-Agent': UA_MB, Referer: 'http://m.kugou.com/' });
+    const info = j && j.data && j.data.info;
+    if (!info || !info.length) break;
+    raw = raw.concat(info);
+  }
+  return raw.slice(0, limit).map(s => {
+    const fn = String(s.filename || '');
+    const cut = fn.indexOf(' - ');
+    const artist = cut > 0 ? fn.slice(0, cut) : '';
+    const title = cut > 0 ? fn.slice(cut + 3) : fn;
+    return {
+      id: s.hash || String(s.audio_id || ''),
+      songmid: s.hash || '',
+      title, artist,
+      album: s.album_name || '',
+      cover: '',
+      duration: (s.duration || 0) * 1000,
+      source: 'kg'
+    };
+  }).filter(s => s.title);
+}
+
+/** 酷狗歌手专辑（singer/album） */
+async function kgArtistAlbums(id, limit) {
+  const url = 'http://mobilecdn.kugou.com/api/v3/singer/album?singerid=' + encodeURIComponent(id) +
+    '&page=1&pagesize=' + limit;
+  const j = await httpJson(url, { 'User-Agent': UA_MB, Referer: 'http://m.kugou.com/' });
+  const list = (j && j.data && j.data.info) || [];
+  return list.map(a => ({
+    id: String(a.albumid || ''),
+    name: a.albumname || '未知专辑',
+    cover: String(a.imgurl || '').replace('{size}', '300').replace(/^http:/, 'https:'),
+    size: a.songcount || 0,
+    year: String(a.publishtime || '').slice(0, 4),
+    type: '',
+    platform: 'kg'
+  })).filter(a => a.id);
+}
+
+/** QQ 专辑详情（含歌曲） */
+async function qqAlbumDetail(id) {
+  const key = /^[a-fA-F0-9]{20,}$/.test(String(id)) ? 'albummid' : 'albumid';
+  const url = 'https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg?' + key + '=' + encodeURIComponent(id) + '&format=json';
+  const j = await httpJson(url, { 'User-Agent': UA_PC, Referer: 'https://y.qq.com/' });
+  const d = (j && j.data) || {};
+  const list = d.list || [];
+  const mid = d.mid || (list[0] && list[0].albummid);
+  const songs = list.map(s => {
+    const singers = (s.singer || []).map(x => x.name).filter(Boolean);
+    return {
+      id: s.songmid || String(s.songid || ''),
+      songmid: s.songmid || '',
+      title: s.songname || s.title || '未知歌曲',
+      artist: singers.join(' / '),
+      album: d.name || '',
+      cover: mid ? 'https://y.qq.com/music/photo_new/T002R300x300M000' + mid + '.jpg' : '',
+      duration: (s.interval || 0) * 1000,
+      source: 'tx'
+    };
+  }).filter(s => s.title);
+  const artist = (list[0] && list[0].singer && list[0].singer[0] && list[0].singer[0].name) || '';
+  return {
+    ok: songs.length > 0,
+    name: d.name || '',
+    cover: mid ? 'https://y.qq.com/music/photo_new/T002R300x300M000' + mid + '.jpg' : '',
+    desc: d.desc || '',
+    artist,
+    publishTime: d.aDate || '',
+    songs
+  };
+}
+
+/** 酷狗专辑详情（含歌曲） */
+async function kgAlbumDetail(id) {
+  const metaRes = await httpJson('https://m.kugou.com/plist/list/' + encodeURIComponent(id) + '?json=true',
+    { 'User-Agent': UA_MB, Referer: 'https://m.kugou.com/' });
+  const meta = (metaRes && metaRes.info && metaRes.info.list) || {};
+  let raw = [];
+  for (let page = 1; page <= 3; page++) {
+    const j = await httpJson('http://mobilecdn.kugou.com/api/v3/album/song?albumid=' + encodeURIComponent(id) +
+      '&page=' + page + '&pagesize=100&version=8000', { 'User-Agent': UA_MB, Referer: 'http://m.kugou.com/' });
+    const info = j && j.data && j.data.info;
+    if (!info || !info.length) break;
+    raw = raw.concat(info);
+    if (raw.length >= 200) break;
+  }
+  const songs = raw.map(s => {
+    const fn = String(s.filename || '');
+    const cut = fn.indexOf(' - ');
+    return {
+      id: s.hash || String(s.audio_id || ''),
+      songmid: s.hash || '',
+      title: cut > 0 ? fn.slice(cut + 3) : fn,
+      artist: cut > 0 ? fn.slice(0, cut) : '',
+      album: meta.albumname || '',
+      cover: String(meta.imgurl || '').replace('{size}', '300').replace(/^http:/, 'https:'),
+      duration: (s.duration || 0) * 1000,
+      source: 'kg'
+    };
+  }).filter(s => s.title);
+  return {
+    ok: songs.length > 0,
+    name: meta.albumname || '',
+    cover: String(meta.imgurl || '').replace('{size}', '300').replace(/^http:/, 'https:'),
+    desc: meta.intro || '',
+    artist: meta.singername || '',
+    publishTime: meta.publishtime || '',
     songs
   };
 }
@@ -603,6 +866,60 @@ function registerIPC() {
       return { ok: false, songs: [], error: err.message };
     }
   });
+  // 按 QQ 号拉取公开歌单（导入 QQ 音乐歌单用）
+  ipcMain.handle('playlist:qq-user', async (event, { uin }) => {
+    try {
+      const q = String(uin || '').trim();
+      if (!/^\d{4,12}$/.test(q)) return { ok: false, list: [], error: 'QQ 号格式不对（5-12 位数字）' };
+      return await qqUserPlaylists(q);
+    } catch (err) {
+      return { ok: false, list: [], error: err.message };
+    }
+  });
+
+  /* 歌手多平台（QQ 音乐 / 酷狗音乐） */
+  ipcMain.handle('artist:search', async (event, { keyword, platform, limit }) => {
+    try {
+      const kw = String(keyword || '').trim();
+      const n = Math.max(1, Math.min(50, Number(limit) || 30));
+      if (!kw) return { ok: false, list: [] };
+      if (platform === 'tx') return { ok: true, list: await qqArtistSearch(kw, n) };
+      if (platform === 'kg') return { ok: true, list: await kgArtistSearch(kw, n) };
+      return { ok: false, list: [] };
+    } catch (err) {
+      return { ok: false, list: [], error: err.message };
+    }
+  });
+  ipcMain.handle('artist:songs', async (event, { id, name, platform, limit }) => {
+    try {
+      const n = Math.max(1, Math.min(60, Number(limit) || 50));
+      if (platform === 'tx') return { ok: true, list: await qqArtistSongs(id, name || '', n) };
+      if (platform === 'kg') return { ok: true, list: await kgArtistSongs(id, n) };
+      return { ok: false, list: [] };
+    } catch (err) {
+      return { ok: false, list: [], error: err.message };
+    }
+  });
+  ipcMain.handle('artist:albums', async (event, { id, platform, limit }) => {
+    try {
+      const n = Math.max(1, Math.min(80, Number(limit) || 60));
+      if (platform === 'tx') return { ok: true, list: await qqArtistAlbums(id, n) };
+      if (platform === 'kg') return { ok: true, list: await kgArtistAlbums(id, n) };
+      return { ok: false, list: [] };
+    } catch (err) {
+      return { ok: false, list: [], error: err.message };
+    }
+  });
+  ipcMain.handle('album:detail', async (event, { id, platform }) => {
+    try {
+      if (!id) return { ok: false, songs: [] };
+      if (platform === 'tx') return await qqAlbumDetail(id);
+      if (platform === 'kg') return await kgAlbumDetail(id);
+      return { ok: false, songs: [] };
+    } catch (err) {
+      return { ok: false, songs: [], error: err.message };
+    }
+  });
 
   ipcMain.handle('api:status', () => !!musicApi);
 
@@ -667,13 +984,47 @@ function registerIPC() {
       });
       if (res.canceled || !res.filePaths.length) return { imported: 0, list: listSources() };
       let imported = 0;
+      let firstImported = null;
       for (const src of res.filePaths) {
         try {
-          fs.copyFileSync(src, path.join(USER_SOURCES_DIR, path.basename(src)));
+          const dest = path.join(USER_SOURCES_DIR, path.basename(src));
+          fs.copyFileSync(src, dest);
+          if (!firstImported) firstImported = path.basename(src);
           imported++;
         } catch (e) { console.error('[LXSource] 导入失败:', src, e.message); }
       }
-      return { imported, list: listSources() };
+      // 导入后立即激活第一个新导入的音源（旧版只复制文件不激活，导致「导入不生效、重启才有用」）
+      let activated = null;
+      if (imported && firstImported) {
+        try {
+          const prev = readSourceSettings().activeSource;
+          const ss = readSourceSettings();
+          ss.activeSource = { dir: 'user', file: firstImported };
+          writeSourceSettings(ss);
+          _sourceFailCount = 0; // 重置自动重载计数，允许新脚本网络 init 失败后重试
+          const r = startLxSource();
+          if (r.error) {
+            // 新音源加载失败（如加密脚本校验不过）：回退到之前的音源，避免把好端端的音源顶掉
+            ss.activeSource = prev || null;
+            writeSourceSettings(ss);
+            startLxSource();
+            activated = {
+              dir: 'user', file: firstImported,
+              name: firstImported.replace(/\.js$/i, ''),
+              ready: false, error: r.error
+            };
+          } else {
+            activated = {
+              dir: 'user', file: firstImported,
+              name: (r.meta && r.meta.name) || firstImported.replace(/\.js$/i, ''),
+              ready: r.ready
+            };
+            // 通知渲染进程刷新音源状态（侧栏底部 / 设置页状态卡）
+            if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('lx:source-ready');
+          }
+        } catch (e) { console.error('[LXSource] 导入后激活失败:', e.message); }
+      }
+      return { imported, list: listSources(), activated };
     } catch (err) {
       return { imported: 0, list: listSources(), error: err.message };
     }
@@ -682,11 +1033,20 @@ function registerIPC() {
     try {
       const safeFile = path.basename(String(file || ''));
       if (!safeFile.endsWith('.js')) return { ok: false, error: '非法音源文件' };
+      const prev = readSourceSettings().activeSource;
       const ss = readSourceSettings();
       ss.activeSource = { dir: dir === 'user' ? 'user' : 'builtin', file: safeFile };
       writeSourceSettings(ss);
-      startLxSource();
-      return { ok: true, ready: !!lxSource && lxSource.ready(), meta: lxMeta, list: listSources() };
+      _sourceFailCount = 0;
+      const r = startLxSource();
+      if (r.error && prev && !(prev.dir === (dir === 'user' ? 'user' : 'builtin') && prev.file === safeFile)) {
+        // 新音源加载失败（如加密脚本校验不过）：回退到之前的音源，避免重启后反复加载失败
+        ss.activeSource = prev;
+        writeSourceSettings(ss);
+        startLxSource();
+        return { ok: true, ready: false, meta: lxMeta, list: listSources(), loadError: r.error };
+      }
+      return { ok: true, ready: r.ready, meta: r.meta, list: listSources(), loadError: r.error || '' };
     } catch (err) {
       return { ok: false, error: err.message };
     }

@@ -53,6 +53,14 @@ contextBridge.exposeInMainWorld('melody', {
   // 歌单多平台（QQ 音乐 / 酷狗音乐）
   playlistSearch: (keyword, platform, limit) => ipcRenderer.invoke('playlist:search', { keyword, platform, limit }),
   playlistDetail: (id, platform) => ipcRenderer.invoke('playlist:detail', { id, platform }),
+  /** 按 QQ 号拉取公开歌单（导入 QQ 音乐歌单用） */
+  qqUserPlaylists: (uin) => ipcRenderer.invoke('playlist:qq-user', { uin }),
+
+  // 歌手多平台（QQ 音乐 / 酷狗音乐）
+  artistSearch: (keyword, platform, limit) => ipcRenderer.invoke('artist:search', { keyword, platform, limit }),
+  artistSongs: (id, name, platform, limit) => ipcRenderer.invoke('artist:songs', { id, name, platform, limit }),
+  artistAlbums: (id, platform, limit) => ipcRenderer.invoke('artist:albums', { id, platform, limit }),
+  albumDetail: (id, platform) => ipcRenderer.invoke('album:detail', { id, platform }),
 
   // 桌面歌词窗口
   lyricOpen: () => ipcRenderer.invoke('lyric:open'),

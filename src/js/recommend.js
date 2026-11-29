@@ -23,7 +23,7 @@ const Recommender = (() => {
   const HALF_LIFE = 7 * 24 * 3600 * 1000; // 行为半衰期 7 天
   const RECENT_PENALTY_HOURS = 6;
 
-  let profile = { tags: {}, artists: {}, totalWeight: 0 };
+  let profile = { tags: {}, artists: {}, negTags: {}, negArtists: {}, totalWeight: 0 };
 
   /** 时间衰减函数 */
   function decay(ts) {
@@ -31,9 +31,9 @@ const Recommender = (() => {
     return Math.pow(0.5, Math.max(0, age) / HALF_LIFE);
   }
 
-  /** 从行为事件构建用户画像 */
-  function buildProfile(events, favorites) {
-    profile = { tags: {}, artists: {}, totalWeight: 0 };
+  /** 从行为事件构建用户画像（dislikes 为「不感兴趣」负反馈） */
+  function buildProfile(events, favorites, dislikes) {
+    profile = { tags: {}, artists: {}, negTags: {}, negArtists: {}, totalWeight: 0 };
     const add = (dict, key, w) => {
       if (!key) return;
       dict[key] = (dict[key] || 0) + w;
@@ -54,11 +54,22 @@ const Recommender = (() => {
       if (f.artist) f.artist.split(',').forEach(a => add(profile.artists, a.trim(), 3.0 * decay(f.ts)));
     });
 
+    // 负反馈：不感兴趣是持久意愿，不随时间衰减（半衰期外仍生效），
+    // 且权重高于普通喜欢信号——用户明确表达过「别推这类」
+    (dislikes || []).forEach(d => {
+      (d.tags || []).forEach(t => add(profile.negTags, t, 2.5));
+      if (d.artist) d.artist.split(',').forEach(a => add(profile.negArtists, a.trim(), 2.5));
+    });
+
     // 归一化到 0~1
     const maxTag = Math.max(1, ...Object.values(profile.tags));
     Object.keys(profile.tags).forEach(k => profile.tags[k] /= maxTag);
     const maxArtist = Math.max(1, ...Object.values(profile.artists));
     Object.keys(profile.artists).forEach(k => profile.artists[k] /= maxArtist);
+    const maxNegTag = Math.max(1, ...Object.values(profile.negTags));
+    Object.keys(profile.negTags).forEach(k => profile.negTags[k] /= maxNegTag);
+    const maxNegArtist = Math.max(1, ...Object.values(profile.negArtists));
+    Object.keys(profile.negArtists).forEach(k => profile.negArtists[k] /= maxNegArtist);
     return profile;
   }
 
@@ -100,6 +111,17 @@ const Recommender = (() => {
     return Math.max(0.05, idx / recentIds.length);
   }
 
+  /** 负反馈惩罚：命中「不感兴趣」的标签/歌手越多降权越狠（乘性，作用于所有分支含探索） */
+  function dislikePenalty(song) {
+    const artists = artistsOf(song);
+    let hits = 0;
+    (song.tags || []).forEach(t => { if (profile.negTags[t]) hits += 1.0; });
+    artists.forEach(a => { if (profile.negArtists[a]) hits += 1.4; });
+    if (!hits) return 1;
+    // 乘性衰减：一次反馈显著少推，多次反馈趋近不再出现（「减少」而非一刀切屏蔽）
+    return Math.pow(0.55, hits);
+  }
+
   /** 生成推荐理由 */
   function makeReason(song, scores) {
     const artists = artistsOf(song);
@@ -131,18 +153,20 @@ const Recommender = (() => {
    * @param {number} count - 需要数量
    * @param {number} exploreRate - 探索比例 0~1（越大越随机）
    */
-  function recommend(candidates, events, favorites, count = 30, exploreRate = 0.2) {
-    buildProfile(events, favorites);
+  function recommend(candidates, events, favorites, count = 30, exploreRate = 0.2, dislikes = []) {
+    buildProfile(events, favorites, dislikes);
     const recentIds = events.filter(e => e.type === 'play' || e.type === 'complete')
       .slice(-20).reverse().map(e => String(e.id));
+    const dislikeKeys = new Set((dislikes || []).map(d => String(d.songId || d.id)));
 
     if (!candidates || candidates.length === 0) return [];
 
-    // 1. 为每首候选打分
-    const scored = candidates.map(song => {
+    // 1. 为每首候选打分（点过「不感兴趣」的同一首歌直接剔除）
+    const scored = candidates.filter(song => !dislikeKeys.has(String(song.songId || song.id))).map(song => {
       const content = contentScore(song);
       const collab = collabScore(song, favorites);
       const fresh = freshnessPenalty(song, recentIds);
+      const dl = dislikePenalty(song);
       const noise = Math.random() * 0.08; // 轻微随机扰动
       const explore = Math.random() < exploreRate;
       const baseScore = explore
@@ -151,27 +175,35 @@ const Recommender = (() => {
       return {
         song,
         scores: { content, collab, fresh, explore },
-        score: baseScore * fresh + noise
+        dl,
+        score: baseScore * fresh * dl + noise * dl
       };
     });
 
     // 2. MMR 多样性选择：相关性 - λ * 与已选的最大相似度
     const lambda = 0.72; // 相关性权重，越小越多样
+    const target = Math.min(count, scored.length);
     const selected = [];
-    const pool = scored.slice().sort((a, b) => b.score - a.score);
-
-    while (selected.length < Math.min(count, pool.length)) {
+    // 负反馈命中的歌垫底补位：候选充足时不出现（否则 MMR 的多样性红利会把
+    // 分数低但风格独特的它们重新捞回前排），候选不足时才按分数补足
+    const poolMain = scored.filter(x => x.dl >= 0.99).sort((a, b) => b.score - a.score);
+    const poolBack = scored.filter(x => x.dl < 0.99).sort((a, b) => b.score - a.score);
+    const pickFrom = (pool, selectedArr) => {
       let bestIdx = 0, bestMMR = -Infinity;
       for (let i = 0; i < pool.length; i++) {
         const cand = pool[i];
         let maxSim = 0;
-        selected.forEach(sel => {
+        selectedArr.forEach(sel => {
           maxSim = Math.max(maxSim, similarity(cand.song, sel.song));
         });
         const mmr = lambda * cand.score - (1 - lambda) * maxSim;
         if (mmr > bestMMR) { bestMMR = mmr; bestIdx = i; }
       }
-      const chosen = pool.splice(bestIdx, 1)[0];
+      return pool.splice(bestIdx, 1)[0];
+    };
+    while (selected.length < target) {
+      const pool = poolMain.length ? poolMain : poolBack;
+      const chosen = pickFrom(pool, selected);
       chosen.song.recoReason = makeReason(chosen.song, chosen.scores);
       chosen.song.recoScore = Math.min(99, Math.round(chosen.score * 70));
       selected.push(chosen);
@@ -188,7 +220,13 @@ const Recommender = (() => {
     const topArtists = Object.entries(profile.artists)
       .sort((a, b) => b[1] - a[1]).slice(0, 10)
       .map(([artist, w]) => ({ artist, weight: w }));
-    return { topTags, topArtists, totalWeight: profile.totalWeight };
+    const negTagList = Object.entries(profile.negTags)
+      .sort((a, b) => b[1] - a[1]).slice(0, 5)
+      .map(([tag, w]) => ({ tag, weight: w }));
+    const negArtistList = Object.entries(profile.negArtists)
+      .sort((a, b) => b[1] - a[1]).slice(0, 5)
+      .map(([artist, w]) => ({ artist, weight: w }));
+    return { topTags, topArtists, negTags: negTagList, negArtists: negArtistList, totalWeight: profile.totalWeight };
   }
 
   return { recommend, buildProfile, getProfileSummary, contentScore };

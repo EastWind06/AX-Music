@@ -177,6 +177,20 @@
     </div>
   </div>
 
+  <!-- 导入 QQ 音乐歌单 -->
+  <div id="qqImportOverlay" class="close-overlay" style="display:none">
+    <div class="add-pl-card">
+      <h3>导入 QQ 音乐歌单</h3>
+      <p class="add-pl-song">输入 QQ 号，一键导入对方公开的 QQ 音乐歌单<br><span style="font-size:11px">（需对方在 QQ 音乐里公开主页，仅展示公开歌单）</span></p>
+      <div class="add-pl-new">
+        <input id="qqImportInput" class="pl-name-input" type="text" maxlength="12" placeholder="输入 QQ 号（纯数字）">
+        <button class="hero-btn" id="qqImportFetch">获取歌单</button>
+      </div>
+      <div class="add-pl-list" id="qqImportList" style="display:none"></div>
+      <button class="close-cancel" id="qqImportCancel">取消</button>
+    </div>
+  </div>
+
   <!-- 提示 -->
   <div id="toast" class="toast"></div>
 
