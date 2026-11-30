@@ -876,13 +876,27 @@ const MusicAPI = (() => {
   /** 解析 LRC 歌词为数组 */
   function parseLyric(text) {
     if (!text) return [];
+    // [offset:+ms] 全局时间偏移（正值歌词整体提前）
+    let offset = 0;
+    const om = text.match(/\[offset\s*:\s*([+-]?\d+)\s*\]/i);
+    if (om) offset = parseInt(om[1]) / 1000;
     const lines = [];
-    text.split('\n').forEach(line => {
-      const m = line.match(/\[(\d{2}):(\d{2})\.(\d{2,3})\](.*)/);
-      if (m) {
-        const time = parseInt(m[1]) * 60 + parseInt(m[2]) + parseInt(m[3]) / 1000;
-        lines.push({ time, text: m[4].trim() });
+    text.split('\n').forEach(rawLine => {
+      // 剥离行内元信息标签（[offset:+500][ti:..][ar:..] 等），避免挡在时间标签前面
+      const line = rawLine.replace(/\[(?:offset|ti|ar|al|by|au|length|ve|re|hash)\s*:[^\]]*\]/gi, '');
+      // 一行可能有多个时间标签：[00:10.00][01:30.50]同一句歌词
+      const times = [];
+      let rest = line;
+      let m;
+      // 逐个剥离行首时间标签
+      while ((m = rest.match(/^\s*\[(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?\]/))) {
+        const frac = m[3] ? (m[3].length < 3 ? m[3].padEnd(3, '0') : m[3]) : '000';
+        times.push(parseInt(m[1]) * 60 + parseInt(m[2]) + parseInt(frac) / 1000);
+        rest = rest.slice(m[0].length);
       }
+      const txt = rest.trim();
+      if (!times.length || !txt) return; // 跳过元信息行与纯时间空行
+      times.forEach(t => lines.push({ time: Math.max(0, t - offset), text: txt }));
     });
     return lines.sort((a, b) => a.time - b.time);
   }

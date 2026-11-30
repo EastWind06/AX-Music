@@ -834,12 +834,14 @@ const App = (() => {
   let roamSongs = [];
   let roamIndex = 0;
   let extraPool = []; // 经典金曲补充池（缓存）
+  let profilePool = []; // 画像关键词候选池（按常听歌手/标签搜索，缓存）
+  let profilePoolFetched = false;
 
   /** 推荐候选池：热歌榜 + 经典金曲搜索，全是真实知名歌曲（新歌榜仅用于发现页展示，避免小众新歌混入推荐） */
   async function ensureCandidatePool() {
     if (candidatePool.length < 100) {
       const charts = await MusicAPI.getCharts().catch(() => ({ hot: [], new: [] }));
-      candidatePool = dedupeSongs(candidatePool.concat((charts.hot || []).slice(0, 20)));
+      candidatePool = dedupeSongs(candidatePool.concat((charts.hot || []).slice(0, 60)));
     }
     if (extraPool.length < 30) {
       try { extraPool = dedupeSongs(extraPool.concat(await MusicAPI.search('怀旧金曲', 12, 1, 'wy'))); } catch (e) { /* 忽略 */ }
@@ -847,7 +849,20 @@ const App = (() => {
       try { extraPool = dedupeSongs(extraPool.concat(await MusicAPI.search('流行老歌', 12, 1, 'wy'))); } catch (e) { /* 忽略 */ }
       try { extraPool = dedupeSongs(extraPool.concat(await MusicAPI.search('热门金曲', 12, 1, 'wy'))); } catch (e) { /* 忽略 */ }
     }
-    return candidatePool.concat(extraPool);
+    // 画像关键词：按听得最多的歌手 / 标签搜一批歌，让候选池真正贴合口味
+    if (!profilePoolFetched) {
+      profilePoolFetched = true;
+      try {
+        Recommender.buildProfile(Store.getEvents(), Store.getFavorites(), Store.getDislikes());
+        const p = Recommender.getProfileSummary();
+        const kws = p.topArtists.slice(0, 3).map(a => a.artist).concat(p.topTags.slice(0, 2).map(t => t.tag));
+        for (const kw of kws) {
+          if (!kw) continue;
+          try { profilePool = dedupeSongs(profilePool.concat(await MusicAPI.search(kw, 15, 1, 'wy'))); } catch (e) { /* 忽略 */ }
+        }
+      } catch (e) { /* 忽略 */ }
+    }
+    return candidatePool.concat(extraPool, profilePool);
   }
 
   async function buildRoamQueue() {
@@ -855,6 +870,23 @@ const App = (() => {
     const pool = dedupeSongs((await ensureCandidatePool()).concat(favorites));
     const exploreRate = parseInt($('#exploreSlider') ? $('#exploreSlider').value : 10) / 100;
     return Recommender.recommend(pool, Store.getEvents(), favorites, 30, exploreRate, Store.getDislikes());
+  }
+
+  /** QQ 音乐式自动续播：队列快放完时，按画像 + 当前队列歌手推荐新歌追加（去重） */
+  async function extendQueueWithReco(currentSongs) {
+    try {
+      const exclude = new Set((currentSongs || []).map(s => String(s.id)));
+      const pool = dedupeSongs(await ensureCandidatePool());
+      const batch = Recommender.recommend(pool, Store.getEvents(), Store.getFavorites(), 20, 0.2, Store.getDislikes())
+        .filter(s => !exclude.has(String(s.id)));
+      const fresh = [];
+      for (const s of batch) {
+        if (exclude.has(String(s.id))) continue;
+        fresh.push(s); exclude.add(String(s.id));
+        if (fresh.length >= 15) break;
+      }
+      if (fresh.length) Player.addToQueue(fresh);
+    } catch (e) { /* 续播失败静默：队列剩余歌曲照常循环 */ }
   }
 
   async function startRoaming() {
@@ -2835,9 +2867,10 @@ const App = (() => {
     $('#queueBtn').addEventListener('click', () => { updateDrawer(); $('#playlistDrawer').classList.toggle('open'); });
     $('#closeDrawer').addEventListener('click', () => $('#playlistDrawer').classList.remove('open'));
 
-    // 键盘快捷键
+    // 键盘快捷键（排除 Alt/Ctrl/Meta 组合：Alt+方向键是页面导航，避免切歌冲突）
     document.addEventListener('keydown', e => {
       if (e.target.tagName === 'INPUT') return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.code === 'Space') { e.preventDefault(); Player.toggle(); }
       if (e.code === 'ArrowRight') Player.next();
       if (e.code === 'ArrowLeft') Player.prev();
@@ -2975,6 +3008,7 @@ const App = (() => {
     // 动态效果：恢复上次的下雨 / 下雪 / 落叶设置
     try { applyWeatherFx((Store.getSettings() || {}).weatherFx || 'none'); } catch (e) {}
     Player.setCallbacks(onPlayerUpdate, onSongChange);
+    Player.setExtender(extendQueueWithReco);
     bindEvents();
     startLyricSync();
     // 桌面歌词推送由 DesktopLyric 内部管理：开启歌词窗才启动 interval，关闭即停

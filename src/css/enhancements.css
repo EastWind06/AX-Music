@@ -418,13 +418,15 @@ input[type=range]:hover::-webkit-slider-thumb {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-/* ---------- 页面导航前进/后退按钮（顶栏搜索框左侧） ---------- */
+/* ---------- 页面导航前进/后退按钮（顶栏左侧 logo 旁） ---------- */
+.titlebar-left { display: flex; align-items: center; gap: 4px; }
 .nav-arrows {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin-right: 10px;
+  gap: 2px;
+  margin-left: 6px;
   flex-shrink: 0;
+  -webkit-app-region: no-drag;
 }
 .nav-arrow {
   width: 28px;
@@ -437,6 +439,7 @@ input[type=range]:hover::-webkit-slider-thumb {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  -webkit-app-region: no-drag;
   transition: background .15s ease, color .15s ease, transform .1s ease;
 }
 .nav-arrow:hover:not(:disabled) {

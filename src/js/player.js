@@ -16,8 +16,22 @@ const Player = (() => {
   let loadToken = 0;       // 区分每次加载，避免上一首的错误事件误触发
   let lastPosition = 0;    // 最近播放进度（用于退出后恢复）
   let pendingSeek = 0;     // 启动恢复时待跳转的进度
+  let extender = null;     // 队列快耗尽时的自动续播回调（QQ 音乐式：放完自动接新歌）
+  let extending = false;   // 防止并发扩展
 
   audio.volume = 0.7;
+
+  /** 队列只剩最后 3 首时触发一次扩展（异步、去重防抖） */
+  function maybeExtend() {
+    if (!extender || extending || !queue.length) return;
+    if (current < queue.length - 3) return;
+    extending = true;
+    Promise.resolve()
+      .then(() => extender(queue.map(q => q.song)))
+      .catch(() => {})
+      .finally(() => { extending = false; });
+  }
+  function setExtender(fn) { extender = typeof fn === 'function' ? fn : null; }
 
   function fmtTime(sec) {
     if (!isFinite(sec) || sec < 0) sec = 0;
@@ -44,6 +58,7 @@ const Player = (() => {
   async function loadCurrent(autoPlay = true) {
     const item = queue[current];
     if (!item) return;
+    maybeExtend();
     const token = ++loadToken;
     countedComplete = false;
     skipTriggeredByUser = false;
@@ -241,6 +256,7 @@ const Player = (() => {
   return {
     setQueue, addToQueue, play, pause, toggle, next, prev, playAt,
     seek, setVolume, setMode, getMode, getQueue, getCurrentIndex,
-    currentSong, getAudio, setCallbacks, fmtTime, restore, getState
+    currentSong, getAudio, setCallbacks, fmtTime, restore, getState,
+    setExtender
   };
 })();
