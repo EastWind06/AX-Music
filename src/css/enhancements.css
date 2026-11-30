@@ -1,0 +1,419 @@
+/* AX Music - 视觉质感与微交互增强层（适配 6 套主题与低性能降级） */
+
+/* ---------- 1. 滚动条美化 ---------- */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-sub) 28%, transparent);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text-sub) 48%, transparent);
+}
+
+/* ---------- 2. 顶部栏 / 侧边栏 / 播放栏磨砂层次 ---------- */
+#titlebar,
+#sidebar,
+#playerbar {
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+}
+#sidebar {
+  background: color-mix(in srgb, var(--sidebar) 90%, transparent);
+}
+html.low-perf #titlebar,
+html.low-perf #sidebar,
+html.low-perf #playerbar {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: var(--panel);
+}
+html.low-perf #sidebar { background: var(--sidebar); }
+
+/* ---------- 3. 搜索框与联想面板 ---------- */
+.search-box {
+  border-radius: 999px;
+  height: 34px;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  transition: background .2s ease, border-color .2s ease, box-shadow .2s ease, width .22s ease;
+}
+.search-box:focus-within {
+  width: 420px;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--primary) 14%, transparent), 0 0 0 3px var(--primary-light);
+}
+.suggest-panel {
+  border-radius: 14px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .14), 0 2px 8px rgba(0, 0, 0, .06);
+  backdrop-filter: blur(16px);
+}
+
+/* ---------- 4. 侧边栏导航指示器 ---------- */
+.nav-item {
+  transition: background .18s ease, color .18s ease, transform .15s ease;
+}
+.nav-item:active { transform: scale(.94); }
+.nav-item.active::before {
+  content: '';
+  position: absolute;
+  left: -13px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--primary);
+}
+
+/* ---------- 5. 主题自适应 Banner 与卡片 ---------- */
+.hero-banner {
+  background: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--primary) 86%, #ffffff) 0%,
+    var(--primary) 52%,
+    var(--primary-dark) 100%
+  );
+  border-radius: 16px;
+  box-shadow: 0 12px 30px color-mix(in srgb, var(--primary) 22%, transparent);
+}
+.hero-btn {
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.hero-btn:active { transform: translateY(0) scale(.97); }
+
+.playlist-card {
+  transition: transform .22s cubic-bezier(.22, .61, .36, 1);
+}
+.playlist-card:hover { transform: translateY(-3px); }
+.playlist-card .card-cover {
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .07);
+  transition: box-shadow .22s ease;
+}
+.playlist-card:hover .card-cover {
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .14);
+}
+.playlist-card .card-cover img {
+  transition: transform .35s cubic-bezier(.22, .61, .36, 1);
+}
+.playlist-card:hover .card-cover img {
+  transform: scale(1.045);
+}
+.card-cover .play-overlay {
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .22);
+}
+
+/* ---------- 6. 歌曲列表与交互 ---------- */
+.song-row {
+  border-radius: 10px;
+  transition: background .14s ease, transform .12s ease;
+}
+.song-row:nth-child(odd) {
+  background: color-mix(in srgb, var(--text) 2.2%, transparent);
+}
+.song-row:hover { background: var(--hover); }
+.song-row.playing {
+  background: var(--primary-light);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+.song-row .song-cover {
+  border-radius: 7px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .08);
+}
+.mini-btn {
+  border-radius: 7px;
+  transition: background .15s ease, color .15s ease, transform .12s ease;
+}
+.mini-btn:hover {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.mini-btn:active { transform: scale(.9); }
+
+/* ---------- 7. 播放栏与滑块细节 ---------- */
+.cover-wrap {
+  border-radius: 10px;
+  background: var(--primary-light);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .1);
+  transition: transform .2s ease, box-shadow .2s ease;
+  cursor: pointer;
+}
+.cover-wrap:hover {
+  transform: scale(1.04);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .16);
+}
+.play-btn {
+  width: 36px;
+  height: 36px;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--primary) 34%, transparent);
+  transition: background .15s ease, transform .15s ease, box-shadow .15s ease;
+}
+.play-btn:hover {
+  transform: scale(1.07);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--primary) 42%, transparent);
+}
+.play-btn:active { transform: scale(.96); }
+
+input[type=range]::-webkit-slider-thumb {
+  transition: transform .14s ease, box-shadow .14s ease;
+}
+input[type=range]:hover::-webkit-slider-thumb {
+  transform: scale(1.2);
+  box-shadow: 0 0 0 4px var(--primary-light);
+}
+
+/* ---------- 8. 抽屉 / 弹窗 / Toast ---------- */
+.drawer,
+.lyric-panel,
+.source-quick-menu {
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .16);
+  border-color: color-mix(in srgb, var(--border) 85%, transparent);
+}
+.close-card,
+.add-pl-card,
+.agreement-card {
+  border-radius: 16px;
+  box-shadow: 0 24px 56px rgba(0, 0, 0, .24);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+}
+.toast {
+  border-radius: 999px;
+  padding: 9px 18px;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .2);
+}
+
+/* ---------- 9. 骨架屏与统一空状态 ---------- */
+.skeleton-list { display: flex; flex-direction: column; gap: 8px; padding: 6px 0; }
+.skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+}
+.sk-box {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--border) 70%, transparent) 25%,
+    color-mix(in srgb, var(--hover) 90%, transparent) 50%,
+    color-mix(in srgb, var(--border) 70%, transparent) 75%
+  );
+  background-size: 200% 100%;
+  animation: sk-shimmer 1.4s ease-in-out infinite;
+  border-radius: 6px;
+}
+.sk-num { width: 22px; height: 14px; }
+.sk-cover { width: 38px; height: 38px; border-radius: 7px; flex-shrink: 0; }
+.sk-meta { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.sk-title { width: 38%; height: 13px; }
+.sk-sub { width: 22%; height: 10px; }
+.sk-dur { width: 42px; height: 12px; }
+
+@keyframes sk-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.empty-state .empty-icon {
+  font-size: 36px;
+  line-height: 1;
+  margin-bottom: 12px;
+  opacity: .45;
+  color: var(--primary);
+}
+.empty-state .empty-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+.empty-state .empty-desc {
+  font-size: 12px;
+  color: var(--text-sub);
+  max-width: 320px;
+  margin: 0 auto;
+  line-height: 1.6;
+}
+
+/* ---------- 10. 歌曲详情页（简约大方） ---------- */
+.detail-page {
+  max-width: 1080px;
+  margin: 0 auto;
+}
+.detail-back {
+  border-radius: 999px;
+  padding: 6px 14px;
+  background: rgba(255, 255, 255, .1);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, .14);
+  transition: background .18s ease, transform .15s ease;
+}
+.detail-back:hover {
+  background: rgba(255, 255, 255, .18);
+  transform: translateX(-2px);
+}
+.detail-cover-wrap {
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 22px 52px rgba(0, 0, 0, .34);
+}
+.detail-meta h1 {
+  font-size: 24px;
+  letter-spacing: .2px;
+  margin-top: 18px;
+}
+.detail-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.detail-actions .dact {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 48px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .1);
+  border: 1px solid rgba(255, 255, 255, .12);
+  backdrop-filter: blur(10px);
+  font-size: 11px;
+  gap: 3px;
+  transition: background .18s ease, transform .15s ease, border-color .18s ease;
+}
+.detail-actions .dact:hover {
+  background: rgba(255, 255, 255, .18);
+  transform: translateY(-1px);
+}
+.detail-actions .dact.dact-primary {
+  background: var(--primary);
+  border-color: transparent;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 42%, transparent);
+}
+.detail-actions .dact.dact-primary:hover {
+  background: var(--primary-dark);
+}
+.detail-actions .dact span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.detail-lyric .lyric-line {
+  background: transparent !important;
+  color: rgba(255, 255, 255, .52);
+  padding: 9px 4px;
+  border-radius: 8px;
+  transition: color .25s ease, transform .25s ease, text-shadow .25s ease;
+}
+.detail-lyric .lyric-line:hover {
+  color: rgba(255, 255, 255, .82);
+}
+.detail-lyric .lyric-line.active {
+  background: transparent !important;
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 600;
+  text-shadow: 0 2px 16px rgba(255, 255, 255, .28);
+  transform: translateX(2px);
+}
+
+/* ---------- 11. 多平台搜索分组筛选标签 ---------- */
+.search-platform-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.sp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text-sub);
+  transition: background .16s ease, color .16s ease, border-color .16s ease, transform .12s ease;
+}
+.sp-pill:hover { color: var(--text); border-color: var(--primary); }
+.sp-pill.active {
+  background: var(--primary-light);
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  font-weight: 600;
+}
+.sp-pill span {
+  font-size: 11px;
+  opacity: .75;
+}
+
+/* ---------- 12. 批量操作工具栏 ---------- */
+.song-row.batch-selected {
+  background: color-mix(in srgb, var(--primary) 16%, transparent) !important;
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+.batch-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--player-h) + 16px);
+  transform: translate(-50%, 18px);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  backdrop-filter: blur(18px);
+  border: 1px solid var(--border);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .2);
+  transition: opacity .22s cubic-bezier(.22, 1, .36, 1), transform .22s cubic-bezier(.22, 1, .36, 1);
+}
+.batch-bar.open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+.batch-count { font-size: 12px; color: var(--text-sub); }
+.batch-count b { color: var(--primary); }
+.batch-actions { display: flex; align-items: center; gap: 8px; }
+.batch-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--hover);
+  color: var(--text);
+  transition: background .15s ease, transform .12s ease;
+}
+.batch-btn:hover { background: var(--border); }
+.batch-btn.primary { background: var(--primary); color: #fff; }
+.batch-btn.primary:hover { background: var(--primary-dark); }
+.batch-btn.ghost { background: transparent; color: var(--text-sub); }
+.batch-btn.ghost:hover { color: var(--text); background: var(--hover); }
+
+/* ---------- 13. 弹窗与抽屉统一动效 ---------- */
+.drawer,
+.lyric-panel {
+  transition: transform .28s cubic-bezier(.22, 1, .36, 1), opacity .22s ease !important;
+}
+.close-overlay,
+.agreement-overlay {
+  animation: overlay-fade .2s ease forwards;
+}
+.close-card,
+.add-pl-card,
+.agreement-card {
+  animation: modal-pop .24s cubic-bezier(.22, 1, .36, 1) forwards;
+}
+@keyframes overlay-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes modal-pop {
+  from { opacity: 0; transform: translateY(10px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}

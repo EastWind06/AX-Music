@@ -8,6 +8,7 @@
   },
   "files": [
     "main.js",
+    "main/**/*",
     "preload.js",
     "lx-sandbox.js",
     "lx-renderer-search.js",

@@ -3,131 +3,25 @@
  * 负责：界面渲染、视图切换、事件绑定、推荐流程编排
  */
 const App = (() => {
-  const $ = sel => document.querySelector(sel);
-  const $$ = sel => Array.from(document.querySelectorAll(sel));
+  const {
+    $, $$, DEFAULT_THEME, THEMES, applyTheme, showToast, updateModeIcon,
+    esc, fmtPlayCount, paintRange, applyCoverTint, defaultTintFor,
+    skeletonSongs, emptyStateHtml
+  } = window.UIUtils;
+  const { FX_MODES, applyWeatherFx, setWeatherFx } = window.AmbientFX;
   const content = $('#content');
   let currentView = 'discover';
   let currentPlaylists = [];
   let lastSearchResults = [];
   let candidatePool = []; // 推荐候选池缓存
   let searchTimer = null;
-  let toastTimer = null;
   let lyricLines = [];
   let lyricTimer = null;
   let lyricManualUntil = 0;   // 手动滚动歌词后暂停自动跟随的时间戳
 
-  /* ---------- 主题 ---------- */
-  const DEFAULT_THEME = 'jade';
-  const THEMES = [
-    { id: 'coral', name: '珊瑚', color: '#e8604c', desc: '经典暖红' },
-    { id: 'azure', name: '晴空', color: '#3b7cf6', desc: '清爽蓝调' },
-    { id: 'jade', name: '竹青', color: '#12a179', desc: '默认主题 · 静谧青绿' },
-    { id: 'violet', name: '紫鸢', color: '#7c5cf7', desc: '柔和紫调' },
-    { id: 'amber', name: '暖阳', color: '#dd8a15', desc: '暖杏橘色' },
-    { id: 'dark', name: '暗夜', color: '#f0654f', desc: '深色护眼' }
-  ];
-  function applyTheme(id) {
-    if (!THEMES.some(t => t.id === id)) id = DEFAULT_THEME;
-    document.documentElement.dataset.theme = id;
-    try { localStorage.setItem('ax-theme', id); } catch (e) {}
-    $$('.theme-card').forEach(c => c.classList.toggle('active', c.dataset.themeId === id));
-  }
   function setTheme(id) {
     applyTheme(id);
     Store.setSetting('theme', id);
-  }
-
-  /* ---------- 工具 ---------- */
-  function showToast(msg) {
-    const t = $('#toast');
-    t.textContent = msg;
-    t.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
-  }
-  window.showToast = showToast;
-
-  /** 播放模式图标随模式切换：循环 / 随机 / 单曲(带1) / 智能(星芒) */
-  const MODE_ICON_PATHS = {
-    loop: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z',
-    shuffle: 'M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 7.83l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.14z',
-    single: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zM11.3 15.6v-5l-1.4.5V9.5l2.5-.9h1.3v7z',
-    smart: 'M12 3l1.7 4.6 4.6 1.7-4.6 1.7L12 15.6l-1.7-4.6L5.7 9.3l4.6-1.7L12 3zm7 10l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z'
-  };
-  function updateModeIcon(mode) {
-    const path = $('#modeIconPath');
-    if (path && MODE_ICON_PATHS[mode]) path.setAttribute('d', MODE_ICON_PATHS[mode]);
-  }
-
-  function esc(str) {
-    return String(str || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
-
-  function fmtPlayCount(n) {
-    if (!n) return '';
-    if (n > 100000000) return (n / 100000000).toFixed(1) + '亿';
-    if (n > 10000) return (n / 10000).toFixed(1) + '万';
-    return String(n);
-  }
-
-  /* ---------- 从封面提取主色调（类似波点音乐） ---------- */
-  const colorCache = {};
-  function applyCoverTint(coverUrl, fallback) {
-    if (!coverUrl) { setTint(fallback || [43, 36, 34]); return; }
-    if (colorCache[coverUrl]) { setTint(colorCache[coverUrl]); return; }
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      try {
-        const cv = document.createElement('canvas');
-        cv.width = cv.height = 24;
-        const cx = cv.getContext('2d');
-        cx.drawImage(img, 0, 0, 24, 24);
-        const px = cx.getImageData(0, 0, 24, 24).data;
-        // 过滤接近黑/白的像素，取加权平均作为主色调
-        let r = 0, g = 0, b = 0, n = 0;
-        for (let i = 0; i < px.length; i += 4) {
-          const R = px[i], G = px[i + 1], B = px[i + 2];
-          const max = Math.max(R, G, B), min = Math.min(R, G, B);
-          if (max < 25 || min > 235 || max - min < 12) continue;
-          r += R; g += G; b += B; n++;
-        }
-        if (!n) { setTint(fallback || [43, 36, 34]); return; }
-        r = Math.round(r / n); g = Math.round(g / n); b = Math.round(b / n);
-        // 暗化到适合做背景的深度（保留色调倾向）
-        const k = 0.32;
-        const tint = [
-          Math.round(Math.min(255, r * k + 18)),
-          Math.round(Math.min(255, g * k + 14)),
-          Math.round(Math.min(255, b * k + 14))
-        ];
-        colorCache[coverUrl] = tint;
-        setTint(tint);
-      } catch (e) {
-        // 跨域封面无法读取像素，回退到默认
-        setTint(fallback || [43, 36, 34]);
-      }
-    };
-    img.onerror = () => setTint(fallback || [43, 36, 34]);
-    img.src = coverUrl;
-    // 立即用回退色，图片加载后再切换
-    setTint(fallback || [43, 36, 34]);
-  }
-
-  function setTint(rgb) {
-    document.documentElement.style.setProperty('--imm-rgb', rgb.join(','));
-    document.documentElement.style.setProperty('--imm-accent', `rgb(${Math.min(255, Math.round(rgb[0] * 1.9 + 70))},${Math.min(255, Math.round(rgb[1] * 1.9 + 100))},${Math.min(255, Math.round(rgb[2] * 1.9 + 110))})`);
-  }
-
-  // 无法从封面取色时，按歌曲标签推断一个兜底色调
-  function defaultTintFor(song) {
-    const tags = (song && song.tags) || [];
-    if (tags.includes('电子') || tags.includes('舞曲')) return [52, 38, 78];
-    if (tags.includes('古风') || tags.includes('古典')) return [58, 50, 74];
-    if (tags.includes('民谣') || tags.includes('轻音乐')) return [40, 58, 52];
-    if (tags.includes('摇滚') || tags.includes('励志')) return [72, 42, 40];
-    if (tags.includes('伤感') || tags.includes('抒情')) return [44, 44, 68];
-    return [43, 36, 34];
   }
 
   /* ---------- 歌曲行渲染 ---------- */
@@ -174,6 +68,12 @@ const App = (() => {
         updatePlayerBar();
       });
       row.addEventListener('click', e => {
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          BatchBar.toggleRow(row, songs[parseInt(row.dataset.idx)]);
+          return;
+        }
         const btn = e.target.closest('[data-act]');
         if (btn) {
           e.stopPropagation();
@@ -235,11 +135,11 @@ const App = (() => {
       <div class="chart-columns">
         <div class="chart-col">
           <div class="chart-head"><h2>热歌榜 <button class="icon-btn chart-play" id="chartHotPlay" title="播放全部"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></button></h2><span class="chart-time" id="chartHotTime"></span></div>
-          <div id="chartHot"><div class="loading-small">加载中...</div></div>
+          <div id="chartHot">${skeletonSongs(5)}</div>
         </div>
         <div class="chart-col">
           <div class="chart-head"><h2>新歌榜 <button class="icon-btn chart-play" id="chartNewPlay" title="播放全部"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></button></h2><span class="chart-time" id="chartNewTime"></span></div>
-          <div id="chartNew"><div class="loading-small">加载中...</div></div>
+          <div id="chartNew">${skeletonSongs(5)}</div>
         </div>
       </div>
     `;
@@ -1040,12 +940,17 @@ const App = (() => {
   }
 
   /* ---------- 加入歌单 ---------- */
-  let pendingAddSong = null;
-  function openAddToPlaylist(song) {
-    if (!song) return;
-    pendingAddSong = song;
+  let pendingAddSongs = [];
+  function openAddToPlaylist(songOrList) {
+    const list = (Array.isArray(songOrList) ? songOrList : [songOrList]).filter(Boolean);
+    if (!list.length) return;
+    pendingAddSongs = list;
     const nameEl = $('#addPlSongName');
-    if (nameEl) nameEl.textContent = `${song.title || ''}${song.artist ? ' · ' + song.artist : ''}`;
+    if (nameEl) {
+      nameEl.textContent = list.length === 1
+        ? `${list[0].title || ''}${list[0].artist ? ' · ' + list[0].artist : ''}`
+        : `${list.length} 首歌曲`;
+    }
     renderAddPlList();
     const ov = $('#addPlOverlay');
     if (ov) ov.style.display = 'flex';
@@ -1055,40 +960,51 @@ const App = (() => {
   function closeAddPl() {
     const ov = $('#addPlOverlay');
     if (ov) ov.style.display = 'none';
-    pendingAddSong = null;
+    pendingAddSongs = [];
   }
   function renderAddPlList() {
     const box = $('#addPlList');
     if (!box) return;
     const pls = Store.getPlaylists();
     const key = s => String(s && s.source || '') + '|' + String(s && (s.songId || s.id) || '');
-    const k = key(pendingAddSong);
     box.innerHTML = pls.length
       ? pls.map(pl => {
-          const inIt = (pl.songs || []).some(s => key(s) === k);
-          return `<div class="add-pl-item ${inIt ? 'in-it' : ''}" data-plid="${esc(pl.id)}">
+          const inCount = pendingAddSongs.filter(s => (pl.songs || []).some(ps => key(ps) === key(s))).length;
+          const allIn = inCount === pendingAddSongs.length;
+          return `<div class="add-pl-item ${allIn ? 'in-it' : ''}" data-plid="${esc(pl.id)}">
             <span class="add-pl-item-name">${esc(pl.name)}</span>
-            <span class="add-pl-item-count">${(pl.songs || []).length} 首${inIt ? ' · 已加入' : ''}</span>
+            <span class="add-pl-item-count">${(pl.songs || []).length} 首${allIn ? ' · 已加入' : inCount ? ' · 部分已加入' : ''}</span>
           </div>`;
         }).join('')
       : '<div class="add-pl-empty">还没有歌单，在下面输入名字新建一个吧</div>';
     $$('#addPlList .add-pl-item').forEach(item => {
       item.addEventListener('click', () => {
         const pl = Store.getPlaylist(item.dataset.plid);
-        const r = Store.addSongToPlaylist(item.dataset.plid, pendingAddSong);
-        if (r.ok) { showToast(`已加入「${pl ? pl.name : '歌单'}」`); closeAddPl(); }
-        else if (r.reason === 'duplicate') { showToast('这首歌已经在歌单里了'); renderAddPlList(); }
-        else showToast('歌单不存在，请重新选择');
+        if (!pl) { showToast('歌单不存在，请重新选择'); return; }
+        let added = 0, dup = 0;
+        pendingAddSongs.forEach(s => {
+          const r = Store.addSongToPlaylist(item.dataset.plid, s);
+          if (r && r.ok) added++;
+          else if (r && r.reason === 'duplicate') dup++;
+        });
+        if (added) {
+          showToast(`已加入「${pl.name}」${added} 首${dup ? `（${dup} 首已在歌单）` : ''}`);
+          closeAddPl();
+        } else {
+          showToast('这些歌都已经在歌单里了');
+          renderAddPlList();
+        }
       });
     });
   }
   function doCreateAndAdd() {
-    if (!pendingAddSong) return;
+    if (!pendingAddSongs.length) return;
     const inp = $('#addPlNewName');
     const name = (inp && inp.value.trim()) || `我的歌单 ${Store.getPlaylists().length + 1}`;
     const pl = Store.createPlaylist(name);
-    Store.addSongToPlaylist(pl.id, pendingAddSong);
-    showToast(`已新建「${name}」并加入这首歌`);
+    let added = 0;
+    pendingAddSongs.forEach(s => { const r = Store.addSongToPlaylist(pl.id, s); if (r && r.ok) added++; });
+    showToast(`已新建「${name}」并加入 ${added} 首歌曲`);
     closeAddPl();
   }
 
@@ -1515,7 +1431,7 @@ const App = (() => {
         <h3>✨ 动态效果</h3>
         <p style="color:var(--text-sub);font-size:12px;margin-bottom:14px">画面里会有雨滴 / 雪花 / 樱花 / 落叶自然飘落，落到下方播放栏的上边缘并溅起、弹起、翻滚；低配电脑会自动减少粒子数量保持流畅</p>
         <div class="fx-grid">
-          ${FX_MODES.map(f => `<div class="fx-card${f.id === fxMode ? ' active' : ''}" data-fx="${f.id}" title="${f.desc}">
+          ${FX_MODES.map(f => `<div class="fx-card${f.id === AmbientFX.getMode() ? ' active' : ''}" data-fx="${f.id}" title="${f.desc}">
             <span class="fx-icon">${f.icon}</span>
             <span class="fx-name">${f.name}</span>
           </div>`).join('')}
@@ -1876,7 +1792,7 @@ const App = (() => {
       return;
     }
 
-    resultBox.innerHTML = `<div class="loading-small">正在${sourceLabel(currentSearchSource)}搜索「${esc(keyword)}」...</div>`;
+    resultBox.innerHTML = skeletonSongs(8);
 
     // 命中缓存：立即渲染上次成功的结果（视图往返/重复搜索秒出，不再重复请求音源，避免限流）
     const cachedHits = searchResultCache.get(cacheKey);
@@ -1949,14 +1865,42 @@ const App = (() => {
     return s ? s.label : '聚合大会';
   }
 
-  /** 渲染搜索结果列表 + 封面补齐/校正（不阻塞列表显示） */
+  /** 渲染搜索结果列表（含多平台分组筛选标签） + 封面补齐/校正 */
   function renderSearchList(songs, resultBox) {
-    resultBox.innerHTML = `
-      <div class="lx-song-list">
+    const SRC_NAMES = { wy: '网易云', tx: 'QQ音乐', kg: '酷狗', kw: '酷我', mg: '咪咕' };
+    const getSrc = s => (s && (s.source || (s.lx && s.lx.source))) || 'other';
+    const counts = {};
+    songs.forEach(s => { const k = getSrc(s); counts[k] = (counts[k] || 0) + 1; });
+    const platforms = Object.keys(counts).filter(k => k !== 'other');
+
+    const renderRows = (list) => {
+      const listEl = resultBox.querySelector('.lx-song-list');
+      if (!listEl) return;
+      listEl.innerHTML = `
         <div class="list-header lx-header"><span>#</span><span>歌曲名</span><span>艺术家</span><span>专辑名</span><span>时长</span></div>
-        ${songs.map((s, i) => lxSongRowHTML(s, i)).join('')}
-      </div>`;
-    bindSongRows(songs);
+        ${list.map((s, i) => lxSongRowHTML(s, i)).join('')}`;
+      bindSongRows(list);
+    };
+
+    const filterHtml = platforms.length > 1 ? `
+      <div class="search-platform-pills">
+        <button class="sp-pill active" data-sp="all">全部 <span>${songs.length}</span></button>
+        ${platforms.map(p => `<button class="sp-pill" data-sp="${p}">${SRC_NAMES[p] || p} <span>${counts[p]}</span></button>`).join('')}
+      </div>` : '';
+
+    resultBox.innerHTML = `${filterHtml}<div class="lx-song-list"></div>`;
+    renderRows(songs);
+
+    resultBox.querySelectorAll('.sp-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        resultBox.querySelectorAll('.sp-pill').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const sp = btn.dataset.sp;
+        const filtered = sp === 'all' ? songs : songs.filter(s => getSrc(s) === sp);
+        renderRows(filtered);
+      });
+    });
+
     // 封面校正：全部改用 QQ 音乐等官方渠道的准确专辑图（不信音源自带图）
     enrichSearchCovers(songs, resultBox);
   }
@@ -2514,448 +2458,9 @@ const App = (() => {
     }, 300);
   }
 
-  /* ---------- 动态效果（下雨 / 下雪 / 樱花 / 落叶，落到播放栏上边缘） ---------- */
-  const FX_MODES = [
-    { id: 'none', name: '无', icon: '⚪', desc: '关闭动态效果' },
-    { id: 'rain', name: '下雨', icon: '🌧', desc: '雨滴斜落，在播放栏上缘溅起水花' },
-    { id: 'snow', name: '下雪', icon: '❄', desc: '雪花三层景深飘落，远处细密、近处有失焦光斑，落到播放栏上缘慢慢消融' },
-    { id: 'sakura', name: '樱花', icon: '🌸', desc: '粉色花瓣翻滚飘舞，翻转时有立体明暗，落到播放栏上缘打旋停歇' },
-    { id: 'leaf', name: '落叶', icon: '🍂', desc: '落叶打着旋飘下，落在播放栏上缘翻滚停留' }
-  ];
-  /** 各模式粒子基准数（低配机会按帧率自动乘以 quality 系数缩减） */
-  const FX_COUNTS = { rain: 70, snow: 70, sakura: 34, leaf: 14 };
-  let fxCanvas = null, fxCtx = null, fxMode = 'none';
-  let fxParticles = [], fxHits = [], fxRaf = 0, fxLastT = 0, fxT = 0;
-  let fxSnowDepth = 0; // 下雪模式：播放栏上缘的积雪厚度
-  // 低配机自适应：fxQuality 粒子系数（1 → .5 → .25），fxLock30 锁 30fps
-  let fxQuality = 1, fxLock30 = false, fxFrameSkip = 0, fxFpsSamples = 0, fxFpsAccum = 0;
-
-  function fxGround() {
-    const bar = $('#playerbar');
-    if (!bar) return innerHeight;
-    const r = bar.getBoundingClientRect();
-    return r.top > 0 ? r.top : innerHeight;
-  }
-
-  function ensureFxCanvas() {
-    if (fxCanvas) return;
-    fxCanvas = document.createElement('canvas');
-    fxCanvas.id = 'weatherFx';
-    // 画布盖在内容之上、播放栏(z-index:90)之下：粒子落到栏后面，只露出边缘以上的部分
-    fxCanvas.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:85;';
-    document.body.appendChild(fxCanvas);
-    fxCtx = fxCanvas.getContext('2d');
-    const resize = () => { fxCanvas.width = innerWidth; fxCanvas.height = innerHeight; };
-    resize();
-    window.addEventListener('resize', resize);
-  }
-
-  function fxSpawn(mode, first) {
-    const y0 = first ? Math.random() * innerHeight * 0.9 : -40;
-    if (mode === 'rain') return {
-      x: Math.random() * (innerWidth + 160) - 80, y: y0,
-      len: 11 + Math.random() * 14, sp: 780 + Math.random() * 460, a: .26 + Math.random() * .3
-    };
-    if (mode === 'snow') {
-      // 三层景深（参考雪花飘舞素材）：远景细密雪点 / 中景柔白点 / 前景失焦 bokeh 光斑
-      const z = Math.random();
-      if (z > .92) {
-        // 前景大光斑：完全失焦的 bokeh，慢速大幅摇摆
-        return { x: Math.random() * innerWidth, y: y0, kind: 'bokeh',
-          r: 20 + Math.random() * 34, sp: 10 + Math.random() * 14,
-          ph: Math.random() * 6.28, sw: 30 + Math.random() * 44, a: .05 + Math.random() * .09 };
-      }
-      if (z > .68) {
-        // 中景：柔白点带光晕
-        return { x: Math.random() * innerWidth, y: y0, kind: 'mid',
-          r: 2 + Math.random() * 1.8, sp: 24 + Math.random() * 22,
-          ph: Math.random() * 6.28, sw: 14 + Math.random() * 20, a: .55 + Math.random() * .3 };
-      }
-      // 远景：细小清晰的雪点，量大、密集
-      return { x: Math.random() * innerWidth, y: y0, kind: 'far',
-        r: .8 + Math.random() * 1.3, sp: 15 + Math.random() * 18,
-        ph: Math.random() * 6.28, sw: 5 + Math.random() * 9, a: .3 + Math.random() * .4 };
-    }
-    if (mode === 'sakura') {
-      // 参考「樱花特效 very slow 预设」：圆润椭圆单瓣、远近层次、翻转出立体感、慢速飘落
-      const hues = fxPalette().sakura;
-      const z = .35 + Math.random() * .65; // 深度：控制大小 / 速度 / 透明度
-      const c = hues[(Math.random() * hues.length) | 0];
-      return {
-        x: Math.random() * innerWidth, y: y0, z,
-        sp: (20 + Math.random() * 26) * z, ph: Math.random() * 6.28,
-        sw: (22 + Math.random() * 40) * z,
-        rot: Math.random() * 6.28, vr: (Math.random() - .5) * 1.6,
-        flip: Math.random() * 6.28, vf: .5 + Math.random() * 1.2, // 绕长轴翻转的相位与速度
-        s: (4 + Math.random() * 7) * z, c, hi: fxMixWhite(c, .5), a: .55 + z * .4
-      };
-    }
-    const hues = fxPalette().leaf;
-    return {
-      x: Math.random() * innerWidth, y: y0,
-      sp: 36 + Math.random() * 40, ph: Math.random() * 6.28, sw: 42 + Math.random() * 58,
-      rot: Math.random() * 6.28, vr: (Math.random() - .5) * 2.4,
-      s: 6.5 + Math.random() * 5.5, c: hues[(Math.random() * hues.length) | 0], a: .92
-    };
-  }
-
-  function fxRespawn(p, mode, g) {
-    p.y = -40; p.x = Math.random() * (innerWidth + 160) - 80;
-    if (mode !== 'rain') p.x = Math.random() * innerWidth;
-  }
-
-  /** 按当前主题取配色：浅色主题用偏深的冷色保证可见，深色主题用亮色 */
-  function fxPalette() {
-    const dark = document.documentElement.dataset.theme === 'dark';
-    return dark ? {
-      dark: true,
-      rain: a => `rgba(174, 202, 236, ${a})`,
-      snow: a => `rgba(255, 255, 255, ${a})`,
-      leaf: ['#c98a3d', '#b9552f', '#d8a94e', '#8f9a3f', '#a86f43', '#cf6b35'],
-      sakura: ['#f6a5c2', '#f8bccf', '#f191b2', '#fdd3e0'],
-      vein: 'rgba(110, 66, 28, .55)'
-    } : {
-      dark: false,
-      // 浅色壁纸上浅蓝几乎隐形：换成饱和度更高的湖蓝，并加深落叶
-      rain: a => `rgba(59, 104, 176, ${Math.min(1, a * 1.25)})`,
-      snow: a => `rgba(88, 128, 186, ${Math.min(1, a * 1.1)})`,
-      leaf: ['#b06a1c', '#96431d', '#ad7714', '#67711b', '#84502a', '#a04a1a'],
-      // 浅色壁纸上浅粉几乎隐形：用更深的玫粉保证可见
-      sakura: ['#d9718f', '#c95f86', '#e39ab6', '#b95177'],
-      vein: 'rgba(88, 50, 16, .65)'
-    };
-  }
-
-  /** 颜色向白色混合（樱花瓣内圈晕染用） */
-  function fxMixWhite(hex, k) {
-    try {
-      const n = parseInt(hex.slice(1), 16);
-      const f = v => Math.round(v * (1 - k) + 255 * k);
-      return `rgb(${f((n >> 16) & 255)},${f((n >> 8) & 255)},${f(n & 255)})`;
-    } catch (e) { return '#ffffff'; }
-  }
-
-  /** 带叶尖、叶柄、叶脉与高光的叶片（尖端朝 +x） */
-  function drawLeaf(ctx, x, y, rot, size, color, alpha, vein) {
-    const s = size;
-    ctx.save();
-    ctx.translate(x, y); ctx.rotate(rot); ctx.globalAlpha = alpha;
-    // 叶身：两条二次贝塞尔围出的披针形
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(s, 0);
-    ctx.quadraticCurveTo(s * .18, -s * .68, -s * .62, -s * .16);
-    ctx.quadraticCurveTo(-s * .92, -s * .05, -s * .92, 0);
-    ctx.quadraticCurveTo(-s * .92, s * .05, -s * .62, s * .16);
-    ctx.quadraticCurveTo(s * .18, s * .68, s, 0);
-    ctx.fill();
-    // 叶脉：主脉通到叶尖，两侧各两根侧脉，尾端带一小截叶柄
-    ctx.strokeStyle = vein || 'rgba(110, 66, 28, .55)';
-    ctx.lineWidth = Math.max(.7, s * .09);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-s * .92, 0); ctx.lineTo(s * .82, 0);
-    ctx.moveTo(-s * .42, 0); ctx.lineTo(-s * .2, -s * .3);
-    ctx.moveTo(-s * .42, 0); ctx.lineTo(-s * .2, s * .3);
-    ctx.moveTo(-s * .02, 0); ctx.lineTo(s * .14, -s * .26);
-    ctx.moveTo(-s * .02, 0); ctx.lineTo(s * .14, s * .26);
-    ctx.stroke();
-    // 受光面高光
-    ctx.fillStyle = 'rgba(255, 255, 255, .22)';
-    ctx.beginPath();
-    ctx.moveTo(s * .78, 0);
-    ctx.quadraticCurveTo(s * .12, -s * .42, -s * .5, -s * .1);
-    ctx.quadraticCurveTo(s * .1, -s * .12, s * .78, 0);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  /**
-   * 樱花瓣（半瓣月牙状）：外缘大弧凸起、内缘浅凹收回成月牙，瓣尖微翘回勾、
-   * 瓣根收细，边角带卷曲弧度；flip 为绕长轴的翻转系数（0.16~1，侧看变细条、
-   * 正看是完整月牙），hi 为外缘受光的浅色晕染 + 内缘卷曲暗面。
-   */
-  function drawPetal(ctx, x, y, rot, size, color, alpha, flip, hi) {
-    const s = size;
-    ctx.save();
-    ctx.translate(x, y); ctx.rotate(rot);
-    ctx.scale(flip == null ? 1 : Math.max(.16, flip), 1);
-    ctx.globalAlpha = alpha;
-    // 月牙主体：外缘凸弧高耸，内缘浅凹收回，瓣尖回勾
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(-s, 0);
-    ctx.quadraticCurveTo(-s * .45, -s * .82, s * .28, -s * .64);
-    ctx.quadraticCurveTo(s * .78, -s * .42, s * .96, -s * .1);
-    // 瓣尖回勾（弯曲弧度）
-    ctx.quadraticCurveTo(s * 1.02, s * .02, s * .84, s * .1);
-    // 内缘浅凹收回（月牙的凹面）
-    ctx.quadraticCurveTo(s * .34, s * .16, -s * .12, s * .13);
-    ctx.quadraticCurveTo(-s * .62, s * .1, -s, 0);
-    ctx.fill();
-    if (hi) {
-      // 外缘受光晕染：上侧更亮
-      ctx.fillStyle = hi;
-      ctx.beginPath();
-      ctx.moveTo(-s * .55, -s * .1);
-      ctx.quadraticCurveTo(-s * .2, -s * .6, s * .3, -s * .5);
-      ctx.quadraticCurveTo(s * .6, -s * .34, s * .72, -s * .16);
-      ctx.quadraticCurveTo(s * .3, -s * .32, -s * .2, -s * .26);
-      ctx.quadraticCurveTo(-s * .45, -s * .18, -s * .55, -s * .1);
-      ctx.fill();
-      // 内缘阴影：模拟边缘卷曲的暗面
-      ctx.fillStyle = 'rgba(120, 30, 60, .16)';
-      ctx.beginPath();
-      ctx.moveTo(s * .8, s * .07);
-      ctx.quadraticCurveTo(s * .3, s * .13, -s * .1, s * .11);
-      ctx.quadraticCurveTo(-s * .5, s * .08, -s * .72, s * .02);
-      ctx.quadraticCurveTo(s * .2, s * .06, s * .8, s * .07);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  function fxFrame(t) {
-    fxRaf = requestAnimationFrame(fxFrame);
-    // 低配机自适应：每 ~2 秒统计一次平均帧率，持续掉帧则先减粒子、再锁 30fps
-    if (fxLastT) {
-      fxFpsAccum += (t - fxLastT); fxFpsSamples++;
-      if (fxFpsSamples >= 120) {
-        const avgFps = 1000 / (fxFpsAccum / fxFpsSamples);
-        fxFpsAccum = 0; fxFpsSamples = 0;
-        if (avgFps < 30 && fxQuality > .25) {
-          fxQuality = .25; fxLock30 = true; fxResizeParticles();
-          document.documentElement.classList.add('low-perf'); // 关闭实时模糊等高开销效果
-          console.log('[FX] 帧率过低(' + avgFps.toFixed(0) + 'fps)，粒子降至 25% 并锁定 30fps');
-        } else if (avgFps < 42 && fxQuality > .5) {
-          fxQuality = .5; fxResizeParticles();
-          console.log('[FX] 帧率偏低(' + avgFps.toFixed(0) + 'fps)，粒子减半');
-        }
-      }
-      if (fxLock30 && (++fxFrameSkip & 1)) return; // 锁 30fps：隔帧渲染，跳过的帧不画不清屏
-    }
-    const dt = Math.min(.05, (t - fxLastT) / 1000 || .016);
-    fxLastT = t; fxT = t;
-    const g = fxGround(), ctx = fxCtx, mode = fxMode;
-    const P = fxPalette();
-    ctx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
-    const wind = Math.sin(t / 2400) * 16 + Math.sin(t / 800) * 5;
-
-    // 下雪：播放栏上缘的积雪（慢慢长厚、又随时间缓慢消融，达到动态平衡）
-    if (mode === 'snow' && fxSnowDepth > .4) {
-      fxSnowDepth = Math.max(0, fxSnowDepth - dt * .04);
-      const sg = ctx.createLinearGradient(0, g - fxSnowDepth, 0, g);
-      sg.addColorStop(0, P.snow(.34));
-      sg.addColorStop(1, P.snow(.1));
-      ctx.fillStyle = sg;
-      ctx.fillRect(0, g - fxSnowDepth, fxCanvas.width, fxSnowDepth);
-    }
-
-    for (const p of fxParticles) {
-      if (mode === 'rain') {
-        p.y += p.sp * dt; p.x += wind * 1.7 * dt;
-        ctx.strokeStyle = P.rain(p.a);
-        ctx.lineWidth = 1.3;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - wind * .14, p.y - p.len);
-        ctx.stroke();
-        if (p.y >= g) { fxRainHit(p.x, g, wind); fxRespawn(p, mode, g); }
-      } else if (mode === 'snow') {
-        p.y += p.sp * dt;
-        p.x += wind * .3 * dt; // 随风缓漂，越层共享同一阵风
-        if (p.x < -80) p.x += innerWidth + 120; else if (p.x > innerWidth + 80) p.x -= innerWidth + 120;
-        const sway = Math.sin(t / 1000 + p.ph) * p.sw;
-        if (p.kind === 'bokeh') {
-          // 前景失焦光斑：径向渐变软边，中心稍亮
-          const gr = ctx.createRadialGradient(p.x + sway, p.y, 0, p.x + sway, p.y, p.r);
-          gr.addColorStop(0, P.snow(p.a * 1.6));
-          gr.addColorStop(.55, P.snow(p.a));
-          gr.addColorStop(1, P.snow(0));
-          ctx.fillStyle = gr;
-          ctx.beginPath(); ctx.arc(p.x + sway, p.y, p.r, 0, Math.PI * 2); ctx.fill();
-        } else {
-          // 远景雪点带闪烁（像被光照到时一闪一闪），中景稳定
-          const tw = p.kind === 'far' ? .7 + .3 * Math.sin(t / 320 + p.ph * 3.1) : 1;
-          ctx.fillStyle = P.snow(p.a * tw);
-          ctx.beginPath(); ctx.arc(p.x + sway, p.y, p.r, 0, Math.PI * 2); ctx.fill();
-          if (p.kind === 'mid') { // 中景点带一圈淡光晕
-            ctx.fillStyle = P.snow(p.a * .3);
-            ctx.beginPath(); ctx.arc(p.x + sway, p.y, p.r * 1.9, 0, Math.PI * 2); ctx.fill();
-          }
-        }
-        if (p.y >= g) {
-          // 落到播放栏上缘：小雪点留一小片消融、中景轻弹一下；光斑直接淡出重生
-          if (p.kind !== 'bokeh') {
-            fxSnowDepth = Math.min(5, fxSnowDepth + .045); // 积雪慢慢长厚
-            fxHits.push({ type: 'flake', x: p.x + sway, y: g - 1, r: Math.min(p.r, 2.5), life: 1.2 + Math.random() });
-            if (p.kind === 'mid') fxHits.push({ type: 'bounce', x: p.x + sway, y: g - 1, vx: (Math.random() - .5) * 30, vy: -(12 + Math.random() * 20), r: p.r * .6, life: .45 });
-          }
-          fxRespawn(p, mode, g);
-        }
-      } else if (mode === 'sakura') {
-        p.y += (p.sp + Math.sin(t / 1000 + p.ph) * 8) * dt;
-        const sway = Math.sin(t / 1200 + p.ph) * p.sw;
-        p.rot += p.vr * dt;
-        p.flip += p.vf * dt;
-        const fw = Math.max(.16, Math.abs(Math.cos(p.flip)));
-        drawPetal(ctx, p.x + sway, p.y, p.rot + Math.sin(t / 800 + p.ph) * .6, p.s * 1.9, p.c, p.a, fw, p.hi);
-        if (p.y >= g) {
-          // 落到播放栏上缘：轻缓打旋停歇后淡出
-          fxHits.push({ type: 'sakura', x: p.x + sway, y: g - 2, rot: p.rot, s: p.s * 1.9, c: p.c, hi: p.hi, flip: fw, life: 2.4, vx: (Math.random() - .5) * 30 });
-          fxRespawn(p, mode, g);
-        }
-      } else if (mode === 'leaf') {
-        p.y += (p.sp + Math.sin(t / 900 + p.ph) * 12) * dt;
-        const sway = Math.sin(t / 1100 + p.ph) * p.sw;
-        p.rot += p.vr * dt;
-        drawLeaf(ctx, p.x + sway, p.y, p.rot + Math.sin(t / 700 + p.ph) * .7, p.s * 1.5, p.c, p.a, P.vein);
-        if (p.y >= g) {
-          fxHits.push({ type: 'leaf', x: p.x + sway, y: g - 2, rot: p.rot, s: p.s * 1.5, c: p.c, life: 2.6, vx: 14 + Math.random() * 22 });
-          fxRespawn(p, mode, g);
-        }
-      }
-    }
-
-    // 命中播放栏上缘的交互效果
-    for (let i = fxHits.length - 1; i >= 0; i--) {
-      const h = fxHits[i];
-      h.life -= dt;
-      if (h.life <= 0) { fxHits.splice(i, 1); continue; }
-      if (h.type === 'rain-drop') {
-        h.vy += 620 * dt; h.x += h.vx * dt; h.y += h.vy * dt;
-        ctx.fillStyle = P.rain(Math.min(.75, h.life * 2));
-        ctx.beginPath(); ctx.arc(h.x, h.y, 1.2, 0, Math.PI * 2); ctx.fill();
-      } else if (h.type === 'rain-ripple') {
-        const k = 1 - h.life / h.max;
-        ctx.strokeStyle = P.rain((h.life / h.max) * .6);
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.ellipse(h.x, h.y, 3 + k * h.w, (3 + k * h.w) * .3, 0, Math.PI, Math.PI * 2);
-        ctx.stroke();
-      } else if (h.type === 'flake') {
-        ctx.fillStyle = P.snow(Math.min(.75, h.life * .55));
-        ctx.beginPath(); ctx.ellipse(h.x, h.y, h.r * 1.6, h.r * .55, 0, 0, Math.PI * 2); ctx.fill();
-      } else if (h.type === 'bounce') {
-        h.vy += 320 * dt; h.x += h.vx * dt; h.y += h.vy * dt;
-        ctx.fillStyle = P.snow(Math.min(.8, h.life * 1.6));
-        ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2); ctx.fill();
-      } else if (h.type === 'sakura') {
-        h.x += h.vx * dt; h.rot += .4 * dt;
-        drawPetal(ctx, h.x, h.y, h.rot, h.s, h.c, Math.min(.85, h.life * .45), h.flip, h.hi);
-      } else if (h.type === 'leaf') {
-        h.x += h.vx * dt; h.rot += .6 * dt;
-        drawLeaf(ctx, h.x, h.y, h.rot, h.s, h.c, Math.min(.85, h.life * .5), P.vein);
-      }
-    }
-  }
-
-  function fxRainHit(x, g, wind) {
-    const n = 2 + (Math.random() * 2 | 0);
-    for (let i = 0; i < n; i++) {
-      fxHits.push({ type: 'rain-drop', x, y: g - 1, vx: (Math.random() - .5) * 130 - wind, vy: -(60 + Math.random() * 110), life: .38 });
-    }
-    fxHits.push({ type: 'rain-ripple', x, y: g, w: 10 + Math.random() * 8, life: .5, max: .5 });
-  }
-
-  /** 按当前 quality 系数调整粒子数量（只增删，不重建已有粒子） */
-  function fxResizeParticles() {
-    const target = Math.max(6, Math.round((FX_COUNTS[fxMode] || 40) * fxQuality));
-    if (fxParticles.length > target) fxParticles.length = target;
-    else while (fxParticles.length < target) fxParticles.push(fxSpawn(fxMode, false));
-  }
-
-  function applyWeatherFx(mode) {
-    if (!FX_MODES.some(m => m.id === mode)) mode = 'none';
-    fxMode = mode;
-    cancelAnimationFrame(fxRaf); fxRaf = 0; fxHits = []; fxSnowDepth = 0;
-    // 切换模式时重置自适应状态（换模式可能只是上次机器负载高）
-    fxQuality = 1; fxLock30 = false; fxFrameSkip = 0; fxFpsSamples = 0; fxFpsAccum = 0;
-    document.documentElement.classList.remove('low-perf');
-    if (mode === 'none') {
-      if (fxCanvas) fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
-      return;
-    }
-    ensureFxCanvas();
-    fxParticles = Array.from({ length: FX_COUNTS[mode] || 40 }, () => fxSpawn(mode, true));
-    fxLastT = performance.now();
-    fxRaf = requestAnimationFrame(fxFrame);
-  }
-
-  function setWeatherFx(mode) {
-    Store.setSetting('weatherFx', mode);
-    applyWeatherFx(mode);
-    $$('.fx-card').forEach(c => c.classList.toggle('active', c.dataset.fx === mode));
-    const m = FX_MODES.find(x => x.id === mode);
-    showToast('动态效果：' + (m ? m.name : mode));
-  }
-
-  /* ---------- 桌面歌词（独立透明置顶窗口，可拖动） ---------- */
-  let lyricWinOn = false;
-  let dlTimer = null;
-
-  /** 桌面歌词用的行：去掉作词/作曲/制作名单与「歌名 - 歌手」标题行 */
-  function desktopLyricLines() {
-    const cur = Player.currentSong();
-    const meta = /^(作词|作曲|编曲|制作人|制作|出品人|出品|监制|混音|母带|录音|吉他|贝斯|鼓|和声|弦乐|词曲|词|曲|演唱|原唱|OP|SP|发行|统筹|企划|总监|特别鸣谢)\s*[:：]/i;
-    return (lyricLines || []).filter(l => {
-      const t = (l.text || '').trim();
-      if (!t) return true; // 间奏空行保留，歌词窗口会短暂留白
-      if (meta.test(t)) return false;
-      if (cur && t.length < 60 && !/[，,。！？!?、]/.test(t) &&
-          t.includes(cur.title) && /[-–—·]/.test(t)) return false;
-      return true;
-    }).map(l => ({ t: l.time, s: l.text }));
-  }
-
-  function lyricStatePayload() {
-    const s = Player.currentSong();
-    const a = Player.getAudio();
-    return {
-      lines: desktopLyricLines(),
-      song: s ? { title: s.title, artist: s.artist } : null,
-      time: a ? (a.currentTime || 0) : 0,
-      playing: !!(a && !a.paused && !a.ended && a.currentTime > 0),
-      theme: document.documentElement.dataset.theme || DEFAULT_THEME
-    };
-  }
-
-  /** 把歌词与进度推给歌词窗口（未开启时直接跳过） */
-  function lyricPush() {
-    if (!lyricWinOn) return;
-    if (!window.melody || !window.melody.lyricSync) return;
-    try { window.melody.lyricSync(lyricStatePayload()); } catch (e) { /* 窗口已关闭 */ }
-  }
-
-  async function toggleDesktopLyric(force) {
-    const on = force === undefined ? !lyricWinOn : !!force;
-    if (on) {
-      await window.melody.lyricOpen();
-      lyricWinOn = true;
-      lyricPush();
-      showToast('桌面歌词已开启，拖动歌词可移动位置');
-    } else {
-      await window.melody.lyricClose();
-      lyricWinOn = false;
-    }
-    const btn = $('#wordLyricBtn');
-    if (btn) btn.classList.toggle('active', lyricWinOn);
-  }
-
-  function startLyricPush() {
-    clearInterval(dlTimer);
-    dlTimer = setInterval(lyricPush, 250);
-  }
-
-  /* ---------- 进度条 / 音量条已填充段着色 ---------- */
-  function paintRange(el) {
-    if (!el) return;
-    const min = Number(el.min) || 0;
-    const max = Number(el.max) || 100;
-    const pct = ((Number(el.value) - min) / ((max - min) || 1)) * 100;
-    el.style.setProperty('--fill', pct + '%');
-  }
+  window.showToast = showToast;
+  DesktopLyric.init({ getLyricLines: () => lyricLines });
+  BatchBar.init({ onAddToPlaylist: list => { if (list.length) openAddToPlaylist(list); } });
 
   /* ---------- 事件绑定 ---------- */
   let seeking = false;
@@ -3021,8 +2526,8 @@ const App = (() => {
     // 桌面歌词：播放栏按钮开关
     const wlBtn = $('#wordLyricBtn');
     if (wlBtn) wlBtn.addEventListener('click', () => {
-      if (!lyricWinOn && !Player.currentSong()) { showToast('先播放一首歌再开桌面歌词吧'); return; }
-      toggleDesktopLyric();
+      if (!DesktopLyric.isOpen() && !Player.currentSong()) { showToast('先播放一首歌再开桌面歌词吧'); return; }
+      DesktopLyric.toggle();
     });
     // 歌词窗口里的上一首/播放/下一首 → 主界面播放器
     if (window.melody.onLyricCmd) {
@@ -3038,17 +2543,13 @@ const App = (() => {
     });
     // 从托盘菜单打开歌词窗口时，主界面同步进入推送状态
     if (window.melody.onLyricOpened) window.melody.onLyricOpened(() => {
-      if (lyricWinOn) return;
-      lyricWinOn = true;
-      lyricPush();
-      const b = $('#wordLyricBtn');
-      if (b) b.classList.add('active');
+      if (DesktopLyric.isOpen()) return;
+      DesktopLyric.setOpen(true);
+      DesktopLyric.push();
     });
     // 歌词窗口被关掉（点 × 或托盘关闭）时同步按钮状态
     if (window.melody.onLyricClosed) window.melody.onLyricClosed(() => {
-      lyricWinOn = false;
-      const b = $('#wordLyricBtn');
-      if (b) b.classList.remove('active');
+      DesktopLyric.setOpen(false);
     });
 
     // 播放栏封面/曲名点击 → 歌曲详情（封面 + 歌词）
@@ -3296,7 +2797,7 @@ const App = (() => {
     Player.setCallbacks(onPlayerUpdate, onSongChange);
     bindEvents();
     startLyricSync();
-    startLyricPush();
+    DesktopLyric.startPush();
 
     // 恢复上次播放状态：底部栏直接显示上次听的歌曲，点播放继续并跳回上次进度
     try {
