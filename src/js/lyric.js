@@ -106,13 +106,16 @@
     body.classList.toggle('playing', playing);
     body.classList.toggle('idle', !playing);
 
-    const next = Array.isArray(s.lines) ? s.lines : [];
-    const changed = next.length !== lines.length ||
-      (next[0] && lines[0] && next[0].t !== lines[0].t);
-    if (changed) {
-      lines = next;
-      idx = -2;
-      renderLines(true);
+    // lines 为 null 表示歌词未变化（增量推送优化），沿用上次数组
+    if (Array.isArray(s.lines)) {
+      const next = s.lines;
+      const changed = next.length !== lines.length ||
+        (next[0] && lines[0] && next[0].t !== lines[0].t);
+      if (changed) {
+        lines = next;
+        idx = -2;
+        renderLines(true);
+      }
     }
   });
 

@@ -103,6 +103,11 @@ window.UIUtils = (() => {
           Math.round(Math.min(255, b * k + 14))
         ];
         colorCache[coverUrl] = tint;
+        // 简单上限：长期听歌缓存无限增长，超 300 条清空重来
+        if (Object.keys(colorCache).length > 300) {
+          for (const k of Object.keys(colorCache)) delete colorCache[k];
+          colorCache[coverUrl] = tint;
+        }
         setTint(tint);
       } catch (_) {
         setTint(fallback || [43, 36, 34]);

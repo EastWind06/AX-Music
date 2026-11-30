@@ -46,8 +46,12 @@ window.AmbientFX = (() => {
     } catch (_) { return '#ffffff'; }
   }
 
-  function fxPalette() {
-    const dark = document.documentElement.dataset.theme === 'dark';
+  // 调色板缓存：按主题只构建一次，避免每帧重建对象
+  let fxPal = null;
+  let fxPalTheme = '';
+
+  function buildPalette(theme) {
+    const dark = theme === 'dark';
     return dark ? {
       dark: true,
       rain: a => `rgba(174, 202, 236, ${a})`,
@@ -63,6 +67,14 @@ window.AmbientFX = (() => {
       sakura: ['#d9718f', '#c95f86', '#e39ab6', '#b95177'],
       vein: 'rgba(88, 50, 16, .65)'
     };
+  }
+
+  function fxPalette() {
+    const theme = document.documentElement.dataset.theme || '';
+    if (fxPal && fxPalTheme === theme) return fxPal;
+    fxPalTheme = theme;
+    fxPal = buildPalette(theme);
+    return fxPal;
   }
 
   function fxSpawn(mode, first) {
@@ -249,12 +261,20 @@ window.AmbientFX = (() => {
         if (p.x < -80) p.x += innerWidth + 120; else if (p.x > innerWidth + 80) p.x -= innerWidth + 120;
         const sway = Math.sin(t / 1000 + p.ph) * p.sw;
         if (p.kind === 'bokeh') {
-          const gr = ctx.createRadialGradient(p.x + sway, p.y, 0, p.x + sway, p.y, p.r);
-          gr.addColorStop(0, P.snow(p.a * 1.6));
-          gr.addColorStop(.55, P.snow(p.a));
-          gr.addColorStop(1, P.snow(0));
-          ctx.fillStyle = gr;
-          ctx.beginPath(); ctx.arc(p.x + sway, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+          // 渐变对象缓存复用：以 (0,0) 为中心创建，绘制时 translate 到粒子位置（主题切换才重建）
+          if (!p.gr || p.grTheme !== fxPalTheme) {
+            const g = ctx.createRadialGradient(0, 0, 0, 0, 0, p.r);
+            g.addColorStop(0, P.snow(p.a * 1.6));
+            g.addColorStop(.55, P.snow(p.a));
+            g.addColorStop(1, P.snow(0));
+            p.gr = g;
+            p.grTheme = fxPalTheme;
+          }
+          ctx.save();
+          ctx.translate(p.x + sway, p.y);
+          ctx.fillStyle = p.gr;
+          ctx.beginPath(); ctx.arc(0, 0, p.r, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
         } else {
           const tw = p.kind === 'far' ? .7 + .3 * Math.sin(t / 320 + p.ph * 3.1) : 1;
           ctx.fillStyle = P.snow(p.a * tw);

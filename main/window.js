@@ -12,12 +12,39 @@ let mainWindow = null;
 let tray = null;
 let isQuitting = false;
 
+// 托盘显示的播放状态（渲染层通过 tray:state 推送，这里缓存 + 防抖刷新菜单）
+let trayState = { title: '', artist: '', playing: false, volume: null, muted: false, fx: 'none' };
+let trayRefreshTimer = null;
+
+const FX_LABELS = [
+  ['none', '⚪ 无'],
+  ['rain', '🌧 下雨'],
+  ['snow', '❄ 下雪'],
+  ['sakura', '🌸 樱花'],
+  ['leaf', '🍂 落叶']
+];
+
 function getMainWindow() {
   return mainWindow;
 }
 
 function setQuitting(val) {
   isQuitting = !!val;
+}
+
+/** 渲染层推送播放状态：变化才防抖刷新托盘菜单 */
+function setTrayState(s) {
+  if (!s || typeof s !== 'object') return;
+  const next = { ...trayState, ...s };
+  if (JSON.stringify(next) === JSON.stringify(trayState)) return;
+  trayState = next;
+  clearTimeout(trayRefreshTimer);
+  trayRefreshTimer = setTimeout(refreshTrayMenu, 150);
+}
+
+/** 托盘 → 渲染层控制指令 */
+function sendTrayCmd(cmd) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('tray:cmd', cmd);
 }
 
 function createWindow(isDev) {
@@ -61,15 +88,27 @@ function refreshTrayMenu() {
   if (!tray || tray.isDestroyed()) return;
   const hasLyric = lyricWin.isOpen();
   const locked = lyricWin.isLocked();
+  const s = trayState;
+  const hasSong = !!(s.title || s.artist);
+  const songLabel = hasSong
+    ? `${s.playing ? '▶' : '⏸'} ${s.title}${s.artist ? ' - ' + s.artist : ''}`
+    : '♪ 暂无播放歌曲';
+  const vol = (typeof s.volume === 'number') ? Math.max(0, Math.min(100, Math.round(s.volume))) : null;
+  const volLabel = vol === null ? '音量' : (s.muted || vol === 0 ? `音量：静音` : `音量：${vol}%`);
+
   tray.setContextMenu(Menu.buildFromTemplate([
+    { label: songLabel, enabled: false },
+    { label: '⏮ 上一首', enabled: hasSong, click: () => sendTrayCmd('prev') },
+    { label: s.playing ? '⏸ 暂停' : '⏵ 播放', enabled: hasSong, click: () => sendTrayCmd('playpause') },
+    { label: '⏭ 下一首', enabled: hasSong, click: () => sendTrayCmd('next') },
+    { type: 'separator' },
     {
-      label: '显示主界面',
-      click: () => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.show();
-          mainWindow.focus();
-        }
-      }
+      label: volLabel,
+      submenu: [
+        { label: '音量 +10%', click: () => sendTrayCmd('volume:+10') },
+        { label: '音量 -10%', click: () => sendTrayCmd('volume:-10') },
+        { label: s.muted ? '取消静音' : '静音', click: () => sendTrayCmd('volume:mute') }
+      ]
     },
     { type: 'separator' },
     {
@@ -80,6 +119,26 @@ function refreshTrayMenu() {
       }
     },
     { label: '关闭桌面歌词', enabled: hasLyric, click: () => lyricWin.closeLyricWindow() },
+    {
+      label: '动态效果',
+      submenu: FX_LABELS.map(([id, label]) => ({
+        label,
+        type: 'radio',
+        checked: (s.fx || 'none') === id,
+        click: () => sendTrayCmd('fx:' + id)
+      }))
+    },
+    { type: 'separator' },
+    {
+      label: '设置',
+      click: () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.show();
+          mainWindow.focus();
+        }
+        sendTrayCmd('nav:settings');
+      }
+    },
     { type: 'separator' },
     { label: '退出 AX Music', click: () => { isQuitting = true; app.quit(); } }
   ]));
@@ -114,6 +173,8 @@ function destroyTray() {
 module.exports = {
   getMainWindow,
   setQuitting,
+  setTrayState,
+  sendTrayCmd,
   createWindow,
   refreshTrayMenu,
   createTray,

@@ -8,6 +8,7 @@ window.BatchBar = (() => {
   let barEl = null;
   let selectedSongs = new Map(); // id -> song
   let _onAddToPlaylist = null;
+  let _onSelectAll = null;
 
   function ensureBar() {
     if (barEl) return barEl;
@@ -17,11 +18,16 @@ window.BatchBar = (() => {
     barEl.innerHTML = `
       <span class="batch-count">已选 <b id="batchCount">0</b> 首</span>
       <div class="batch-actions">
+        <button class="batch-btn" id="batchAll">全选</button>
         <button class="batch-btn primary" id="batchPlay">▶ 播放选中</button>
         <button class="batch-btn" id="batchAddPl">＋ 加入歌单</button>
         <button class="batch-btn ghost" id="batchClear">取消</button>
       </div>`;
     document.body.appendChild(barEl);
+
+    barEl.querySelector('#batchAll').addEventListener('click', () => {
+      if (_onSelectAll) _onSelectAll();
+    });
 
     barEl.querySelector('#batchPlay').addEventListener('click', () => {
       const list = Array.from(selectedSongs.values());
@@ -68,9 +74,26 @@ window.BatchBar = (() => {
     updateUI();
   }
 
-  function init(options = {}) {
-    if (options.onAddToPlaylist) _onAddToPlaylist = options.onAddToPlaylist;
+  /** 批量选中（Shift 范围选 / 全选共用）：幂等，已选中的不重复加入 */
+  function selectRows(pairs) {
+    let added = 0;
+    (pairs || []).forEach(({ row, song }) => {
+      if (!song || !song.id) return;
+      const key = String(song.id);
+      if (!selectedSongs.has(key)) {
+        selectedSongs.set(key, song);
+        added++;
+      }
+      if (row) row.classList.add('batch-selected');
+    });
+    updateUI();
+    return added;
   }
 
-  return { init, toggleRow, clear, hasSelection: () => selectedSongs.size > 0 };
+  function init(options = {}) {
+    if (options.onAddToPlaylist) _onAddToPlaylist = options.onAddToPlaylist;
+    if (options.onSelectAll) _onSelectAll = options.onSelectAll;
+  }
+
+  return { init, toggleRow, selectRows, clear, hasSelection: () => selectedSongs.size > 0 };
 })();

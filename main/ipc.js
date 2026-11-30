@@ -80,6 +80,9 @@ function registerIPC() {
     if (mw && !mw.isDestroyed()) mw.webContents.send('lyric:cmd', cmd);
   });
 
+  /* ---------------- 托盘状态同步 ---------------- */
+  ipcMain.on('tray:state', (event, s) => winMgr.setTrayState(s));
+
   /* ---------------- 歌单多平台（QQ / 酷狗） ---------------- */
   safeHandle('playlist:search', { ok: false, list: [] }, async (e, { keyword, platform, limit }) => {
     const kw = String(keyword || '').trim();

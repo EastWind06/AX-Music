@@ -78,6 +78,10 @@ contextBridge.exposeInMainWorld('melody', {
   onLyricOpened: (cb) => ipcRenderer.on('lyric:opened', () => cb()),
   onLyricClosed: (cb) => ipcRenderer.on('lyric:closed', () => cb()),
 
+  // 托盘：渲染层推送播放状态（歌曲/播放中/音量/动态效果），主进程下发控制指令
+  trayState: (s) => ipcRenderer.send('tray:state', s),
+  onTrayCmd: (cb) => ipcRenderer.on('tray:cmd', (e, cmd) => cb(cmd)),
+
   // 外部链接
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url)
 });

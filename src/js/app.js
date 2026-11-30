@@ -60,7 +60,11 @@ const App = (() => {
       </div>`;
   }
 
+  let batchAnchorIdx = -1;   // Shift 范围选择的基准行
+  let lastBoundSongs = [];   // 当前列表数据（全选用）
+
   function bindSongRows(songs, opts = {}) {
+    lastBoundSongs = songs || [];
     $$('.song-row').forEach(row => {
       row.addEventListener('dblclick', () => {
         const idx = parseInt(row.dataset.idx);
@@ -68,9 +72,24 @@ const App = (() => {
         updatePlayerBar();
       });
       row.addEventListener('click', e => {
+        if (e.shiftKey && batchAnchorIdx >= 0) {
+          // Shift 范围选择：从基准行到当前行全部选中
+          e.preventDefault();
+          e.stopPropagation();
+          const curIdx = parseInt(row.dataset.idx);
+          const lo = Math.min(batchAnchorIdx, curIdx);
+          const hi = Math.max(batchAnchorIdx, curIdx);
+          const pairs = $$('.song-row')
+            .map(r => ({ row: r, idx: parseInt(r.dataset.idx) }))
+            .filter(p => p.idx >= lo && p.idx <= hi)
+            .map(p => ({ row: p.row, song: songs[p.idx] }));
+          BatchBar.selectRows(pairs);
+          return;
+        }
         if (e.ctrlKey || e.metaKey) {
           e.preventDefault();
           e.stopPropagation();
+          batchAnchorIdx = parseInt(row.dataset.idx);
           BatchBar.toggleRow(row, songs[parseInt(row.dataset.idx)]);
           return;
         }
@@ -1510,7 +1529,7 @@ const App = (() => {
 
     // 动态效果选择
     $$('.fx-card').forEach(card => {
-      card.addEventListener('click', () => setWeatherFx(card.dataset.fx));
+      card.addEventListener('click', () => { setWeatherFx(card.dataset.fx); pushTrayState(); });
     });
 
     $('#importSourceBtn').addEventListener('click', async () => {
@@ -2402,6 +2421,7 @@ const App = (() => {
     if (info.loading !== undefined) {
       $('#playBtn').classList.toggle('loading', info.loading);
     }
+    pushTrayState(); // 播放状态变化时同步托盘菜单（内部去重）
   }
 
   async function onSongChange(song) {
@@ -2437,6 +2457,7 @@ const App = (() => {
       lyricLines = [];
       lyricPush(true);
     }
+    pushTrayState(); // 切歌后同步托盘歌曲信息
   }
 
   /* ---------- 歌词滚动 ---------- */
@@ -2458,9 +2479,70 @@ const App = (() => {
     }, 300);
   }
 
+  /* ---------- 托盘状态同步（QQ 音乐式托盘菜单） ---------- */
+  let lastTrayPayload = '';
+  function pushTrayState() {
+    if (!window.melody || !window.melody.trayState) return;
+    const song = Player.currentSong();
+    const a = Player.getAudio();
+    const payload = {
+      title: song ? String(song.title || '') : '',
+      artist: song ? String(song.artist || '') : '',
+      playing: !!(a && !a.paused && !a.ended && a.currentTime > 0),
+      volume: a ? Math.round(a.volume * 100) : 70,
+      muted: !!(a && a.muted),
+      fx: (window.AmbientFX && AmbientFX.getMode()) || 'none'
+    };
+    const key = JSON.stringify(payload);
+    if (key === lastTrayPayload) return;
+    lastTrayPayload = key;
+    window.melody.trayState(payload);
+  }
+  function setVolumeUi(v) {
+    const slider = $('#volume');
+    if (slider) { slider.value = String(v); paintRange(slider); }
+  }
+  function bindTrayCmd() {
+    if (!window.melody || !window.melody.onTrayCmd) return;
+    window.melody.onTrayCmd(cmd => {
+      if (cmd === 'playpause') { Player.toggle(); updatePlayerBar(); }
+      else if (cmd === 'next') { Player.next(); updatePlayerBar(); }
+      else if (cmd === 'prev') { Player.prev(); updatePlayerBar(); }
+      else if (cmd && cmd.indexOf('volume:') === 0) {
+        const arg = cmd.slice(7);
+        const a = Player.getAudio();
+        if (arg === 'mute') {
+          a.muted = !a.muted;
+        } else {
+          const delta = parseInt(arg, 10) || 0;
+          const v = Math.max(0, Math.min(100, Math.round(a.volume * 100) + delta));
+          a.muted = false;
+          Player.setVolume(v);
+          setVolumeUi(v);
+        }
+        pushTrayState();
+      }
+      else if (cmd && cmd.indexOf('fx:') === 0) {
+        AmbientFX.setWeatherFx(cmd.slice(3));
+        pushTrayState();
+      }
+      else if (cmd === 'nav:settings') {
+        exitImmersive();
+        renderSettings();
+      }
+    });
+  }
+
   window.showToast = showToast;
   DesktopLyric.init({ getLyricLines: () => lyricLines });
-  BatchBar.init({ onAddToPlaylist: list => { if (list.length) openAddToPlaylist(list); } });
+  BatchBar.init({
+    onAddToPlaylist: list => { if (list.length) openAddToPlaylist(list); },
+    onSelectAll: () => {
+      const pairs = $$('.song-row').map(r => ({ row: r, song: lastBoundSongs[parseInt(r.dataset.idx)] }));
+      const n = BatchBar.selectRows(pairs);
+      if (n) showToast(`已选中 ${n} 首`);
+    }
+  });
 
   /* ---------- 事件绑定 ---------- */
   let seeking = false;
@@ -2573,6 +2655,19 @@ const App = (() => {
         else if (view === 'settings') renderSettings();
       });
     });
+
+    // 前进 / 后退（页面导航历史）
+    const navBackBtn = $('#navBackBtn');
+    const navFwdBtn = $('#navFwdBtn');
+    if (navBackBtn) navBackBtn.addEventListener('click', navBack);
+    if (navFwdBtn) navFwdBtn.addEventListener('click', navForward);
+    document.addEventListener('keydown', e => {
+      if (!e.altKey) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); navBack(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); navForward(); }
+    });
+    // 沉浸页进入/退出时同步箭头可用状态
+    new MutationObserver(updateNavArrows).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
     // 侧边栏底部音源快速切换
     $('#sourceQuick').addEventListener('click', e => {
@@ -2731,7 +2826,7 @@ const App = (() => {
     $('#progress').addEventListener('change', e => {
       Player.seek(parseFloat(e.target.value)); seeking = false; paintRange(e.target);
     });
-    $('#volume').addEventListener('input', e => { paintRange(e.target); Player.setVolume(parseInt(e.target.value)); });
+    $('#volume').addEventListener('input', e => { paintRange(e.target); Player.setVolume(parseInt(e.target.value)); pushTrayState(); });
     paintRange($('#progress'));
     paintRange($('#volume'));
 
@@ -2774,6 +2869,91 @@ const App = (() => {
     });
   }
 
+  /* ---------- 页面导航历史（前进 / 后退） ---------- */
+  // 包装所有视图切换函数：主动导航入栈、后退/前进恢复，搜索框左侧箭头按钮 + Alt+方向键
+  const NAV_ORIG = {
+    renderDiscover, renderRecommend, renderFavorites, renderMyPlaylists,
+    renderRecent, renderSettings, doSearch, openPlaylistView, openArtistView, openAlbumView
+  };
+  let navHistory = [];
+  let navFuture = [];
+  let navRestoring = false;
+
+  function navSnapshot(args) {
+    try { return JSON.parse(JSON.stringify(args)); } catch (_) { return []; }
+  }
+  function navKey(entry) {
+    // 主键 = 函数名 + 首参数（歌手页切 tab / 同词换搜索类型时替换栈顶而非新增节点）
+    return entry.name + '|' + String(entry.args && entry.args[0]);
+  }
+  function updateNavArrows() {
+    const immersive = document.body.classList.contains('immersive');
+    const b = $('#navBackBtn'), f = $('#navFwdBtn');
+    if (b) b.disabled = immersive || navHistory.length < 2;
+    if (f) f.disabled = immersive || !navFuture.length;
+  }
+  function wrapNav(name) {
+    const orig = NAV_ORIG[name];
+    return function (...args) {
+      if (!navRestoring) {
+        const entry = { name, args: navSnapshot(args) };
+        const top = navHistory[navHistory.length - 1];
+        if (top && navKey(top) === navKey(entry)) {
+          navHistory[navHistory.length - 1] = entry; // 同页 tab/类型切换：替换栈顶
+        } else {
+          navHistory.push(entry);
+          if (navHistory.length > 60) navHistory.shift();
+          navFuture = [];
+        }
+        updateNavArrows();
+      }
+      return orig.apply(this, args);
+    };
+  }
+  function navCall(entry) {
+    navRestoring = true;
+    try {
+      const r = NAV_ORIG[entry.name].apply(null, entry.args);
+      if (r && typeof r.then === 'function') {
+        Promise.resolve(r).finally(() => { navRestoring = false; updateNavArrows(); });
+      } else {
+        navRestoring = false;
+      }
+    } catch (e) {
+      navRestoring = false;
+      updateNavArrows();
+      throw e;
+    }
+  }
+  function navCanBack() { return navHistory.length >= 2 && !document.body.classList.contains('immersive'); }
+  function navCanForward() { return !!navFuture.length && !document.body.classList.contains('immersive'); }
+  function navBack() {
+    if (!navCanBack()) return;
+    navFuture.push(navHistory.pop());
+    updateNavArrows();
+    navCall(navHistory[navHistory.length - 1]);
+  }
+  function navForward() {
+    if (!navCanForward()) return;
+    const next = navFuture.pop();
+    navHistory.push(next);
+    updateNavArrows();
+    navCall(next);
+  }
+  // 安装包装（函数声明提升，此处重赋值后所有调用点均走包装版）
+  const NAV_WRAPPED = {};
+  Object.keys(NAV_ORIG).forEach(n => { NAV_WRAPPED[n] = wrapNav(n); });
+  renderDiscover = NAV_WRAPPED.renderDiscover;
+  renderRecommend = NAV_WRAPPED.renderRecommend;
+  renderFavorites = NAV_WRAPPED.renderFavorites;
+  renderMyPlaylists = NAV_WRAPPED.renderMyPlaylists;
+  renderRecent = NAV_WRAPPED.renderRecent;
+  renderSettings = NAV_WRAPPED.renderSettings;
+  doSearch = NAV_WRAPPED.doSearch;
+  openPlaylistView = NAV_WRAPPED.openPlaylistView;
+  openArtistView = NAV_WRAPPED.openArtistView;
+  openAlbumView = NAV_WRAPPED.openAlbumView;
+
   async function init() {
     bindAgreement();
     await Store.init();
@@ -2797,7 +2977,7 @@ const App = (() => {
     Player.setCallbacks(onPlayerUpdate, onSongChange);
     bindEvents();
     startLyricSync();
-    DesktopLyric.startPush();
+    // 桌面歌词推送由 DesktopLyric 内部管理：开启歌词窗才启动 interval，关闭即停
 
     // 恢复上次播放状态：底部栏直接显示上次听的歌曲，点播放继续并跳回上次进度
     try {
@@ -2810,6 +2990,8 @@ const App = (() => {
         updateModeIcon(sess.mode);
       }
     } catch (e) {}
+    bindTrayCmd();
+    pushTrayState(); // 启动即同步一次托盘（歌曲/音量/动态效果）
     // 关闭窗口前同步保存会话，保证进度落盘
     window.addEventListener('beforeunload', () => { saveSessionNow(true); });
 
