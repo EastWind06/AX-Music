@@ -199,7 +199,7 @@ const App = (() => {
     } catch (e) { console.error('daily discover failed', e); }
     if (!songs.length) {
       // 无画像时兜底：热门经典
-      try { songs = dedupeSongs(await ensureCandidatePool()).slice(0, 30); } catch (e) {}
+      try { songs = dedupeSongs(await ensureCandidatePool()).slice(0, 30); } catch (e) { Logger.warn('discover', '推荐候选池生成失败', e); }
     }
     dailyDiscoverCache = { date: today, songs };
     return songs;
@@ -1389,7 +1389,7 @@ const App = (() => {
   /** 刷新设置页「当前音源状态」卡（导入/切换后即时更新，元素不存在时跳过） */
   async function refreshSourceStatus() {
     let status = { ready: false, meta: null };
-    try { status = await window.melody.lxStatus(); } catch (e) {}
+    try { status = await window.melody.lxStatus(); } catch (e) { Logger.warn('settings', '读取音源状态失败', e); }
     const meta = status.meta || {};
     const set = (sel, v) => { const el = $(sel); if (el) el.textContent = v; };
     set('#srcStatusName', meta.name || '未加载');
@@ -1456,7 +1456,7 @@ const App = (() => {
     currentView = 'settings';
     $$('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === 'settings'));
     let status = { ready: false, meta: null };
-    try { status = await window.melody.lxStatus(); } catch (e) {}
+    try { status = await window.melody.lxStatus(); } catch (e) { Logger.warn('settings', '读取音源状态失败', e); }
 
     const meta = status.meta || {};
     const platforms = [['wy','网易云音乐'],['tx','QQ音乐'],['kw','酷我音乐'],['kg','酷狗音乐'],['mg','咪咕音乐']];
@@ -2085,7 +2085,7 @@ const App = (() => {
       </div>`;
 
     const artistLinkEl = $('#detailArtistLink');
-    if (artistLinkEl) artistLinkEl.addEventListener('click', () => openArtistFromSong(song));
+    if (artistLinkEl) artistLinkEl.addEventListener('click', () => { if (detailSong) openArtistFromSong(detailSong); });
     $('#detailBack').addEventListener('click', () => {
       exitImmersive();
       if (detailFromAlbumId && detailFromView === 'album') {
@@ -2102,26 +2102,33 @@ const App = (() => {
       else if (detailFromView === 'recommend') renderRecommend();
       else renderDiscover();
     });
+    // 按钮闭包统一读 detailSong（切歌时 updateDetailForSong 会更新它），避免操作上一首歌
     $('#detailPlay').addEventListener('click', () => {
-      const queue = list && list.length ? list : [song];
-      const idx = Math.max(0, queue.findIndex(s => String(s.id) === String(song.id)));
-      Player.setQueue(queue, idx);
+      const s = detailSong;
+      if (!s) return;
+      const queue = list && list.length ? list : Player.getQueue().map(q => q.song);
+      const arr = queue && queue.length ? queue : [s];
+      const idx = Math.max(0, arr.findIndex(x => String(x.id) === String(s.id)));
+      Player.setQueue(arr, idx);
       updatePlayerBar();
       showToast('开始播放');
     });
     $('#detailLike').addEventListener('click', () => {
-      const isLiked = Store.toggleFavorite(song);
+      const s = detailSong;
+      if (!s) return;
+      const isLiked = Store.toggleFavorite(s);
       const btn = $('#detailLike');
       btn.classList.toggle('liked', isLiked);
       const lb = btn.querySelector('.dact-label');
       if (lb) lb.textContent = isLiked ? '已喜欢' : '喜欢';
       showToast(isLiked ? '已加入我喜欢的' : '已取消喜欢');
     });
-    $('#detailShare').addEventListener('click', () => shareSong(song));
-    $('#detailAddPl').addEventListener('click', () => openAddToPlaylist(song));
+    $('#detailShare').addEventListener('click', () => { if (detailSong) shareSong(detailSong); });
+    $('#detailAddPl').addEventListener('click', () => { if (detailSong) openAddToPlaylist(detailSong); });
     const dislikeBtn = $('#detailDislike');
     if (dislikeBtn) dislikeBtn.addEventListener('click', () => {
-      Store.addDislike(song);
+      if (!detailSong) return;
+      Store.addDislike(detailSong);
       dislikeBtn.classList.add('disliked');
       dislikeBtn.disabled = true;
       const lb = dislikeBtn.querySelector('.dact-label');
@@ -2129,7 +2136,7 @@ const App = (() => {
       showToast('已标记不感兴趣，将减少此类推荐');
     });
 
-    // 歌词 / 评论 Tab 切换；评论每次打开都实时从网易云拉取
+    // 歌词 / 评论 Tab 切换；评论每次打开都实时从网易云拉取（闭包读 detailSong，切歌后评论跟随新歌）
     let cmtLoadedFor = null;
     $$('.detail-tab').forEach(tab => {
       tab.addEventListener('click', () => {
@@ -2139,9 +2146,10 @@ const App = (() => {
         $('#detailCmtBody').style.display = isLyric ? 'none' : '';
         const sortWrap = $('#cmtSortWrap');
         if (sortWrap) sortWrap.style.display = isLyric ? 'none' : '';
-        if (!isLyric && cmtLoadedFor !== song.title + '|' + song.artist) {
-          cmtLoadedFor = song.title + '|' + song.artist;
-          loadSongComments(song);
+        const s = detailSong;
+        if (!isLyric && s && cmtLoadedFor !== s.title + '|' + s.artist) {
+          cmtLoadedFor = s.title + '|' + s.artist;
+          loadSongComments(s);
         }
       });
     });
@@ -2151,15 +2159,15 @@ const App = (() => {
         if (btn.dataset.sort === cmtSort) return;
         cmtSort = btn.dataset.sort;
         $$('#cmtSortWrap .cmt-sort-btn').forEach(b => b.classList.toggle('active', b === btn));
-        loadSongComments(song);
+        if (detailSong) loadSongComments(detailSong);
       });
     });
     // 无限滚动：接近底部自动加载下一页
     $('#detailCmtBody').addEventListener('scroll', () => {
       const box = $('#detailCmtBody');
-      if (!box || box.style.display === 'none') return;
+      if (!box || box.style.display === 'none' || !detailSong) return;
       if (box.scrollTop + box.clientHeight >= box.scrollHeight - 280 && cmtHasMore && !cmtLoading) {
-        loadSongComments(song, { append: true });
+        loadSongComments(detailSong, { append: true });
       }
     });
 
@@ -2196,16 +2204,23 @@ const App = (() => {
 
   async function loadDetailLyric(song) {
     const box = $('#detailLyricBody');
-    if (!box) return;
+    if (!box || !song) return;
     try {
       const text = await MusicAPI.getLyric(song.id, song);
+      // 竞态保护：切歌后丢弃旧歌歌词，避免覆盖新歌
+      const cur = Player.currentSong();
+      if (!cur || String(cur.id) !== String(song.id)) return;
       const lines = MusicAPI.parseLyric(text);
       lyricLines = lines;
-      box.innerHTML = lines.length
+      // 详情歌词区可能已被 updateDetailForSong 重建，重新取一次引用
+      const target = $('#detailLyricBody');
+      if (!target) return;
+      target.innerHTML = lines.length
         ? lines.map((l, i) => `<div class="lyric-line" data-i="${i}">${esc(l.text)}</div>`).join('')
         : '<div class="no-lyric">暂无歌词</div>';
     } catch (e) {
-      box.innerHTML = '<div class="no-lyric">暂无歌词</div>';
+      const target = $('#detailLyricBody');
+      if (target) target.innerHTML = '<div class="no-lyric">暂无歌词</div>';
     }
   }
 
@@ -2361,6 +2376,28 @@ const App = (() => {
       const lb = like.querySelector('.dact-label');
       if (lb) lb.textContent = isLiked ? '已喜欢' : '喜欢';
     }
+    // 功能按键状态：不感兴趣要跟随新歌刷新（旧版切歌后仍显示上一首的「已减少推荐」）
+    const dislike = $('#detailDislike');
+    if (dislike) {
+      const isDisliked = Store.hasDislike(song);
+      dislike.classList.toggle('disliked', isDisliked);
+      dislike.disabled = isDisliked;
+      const lb = dislike.querySelector('.dact-label');
+      if (lb) lb.textContent = isDisliked ? '已减少推荐' : '不感兴趣';
+    }
+    // 评论计数清零，等新歌评论加载后回填
+    const cmtCount = $('#cmtCount');
+    if (cmtCount) cmtCount.textContent = '';
+    const cmtBody = $('#detailCmtBody');
+    if (cmtBody) { cmtBody.innerHTML = '<div class="no-lyric">切到「评论」查看</div>'; cmtBody.style.display = 'none'; }
+    const lyricBody = $('#detailLyricBody');
+    if (lyricBody) { lyricBody.style.display = ''; lyricBody.innerHTML = '<div class="no-lyric">加载歌词中...</div>'; }
+    const tabLyric = $('.detail-tab[data-tab="lyric"]');
+    if (tabLyric) $$('.detail-tab').forEach(t => t.classList.toggle('active', t === tabLyric));
+    const sortWrap = $('#cmtSortWrap');
+    if (sortWrap) sortWrap.style.display = 'none';
+    // 主动加载新歌歌词（onSongChange 中的写入有竞态，这里以本函数为准）
+    loadDetailLyric(song);
     const bg = $('#immBgLayer');
     if (bg) bg.style.backgroundImage = song.cover ? `url("${song.cover}")` : '';
     if (song.cover) applyCoverTint(song.cover, defaultTintFor(song));
@@ -2426,7 +2463,7 @@ const App = (() => {
       if (!st.songs || !st.songs.length) return;
       const sess = { songs: st.songs, index: st.index, mode: st.mode, position: st.position, ts: Date.now() };
       if (sync) Store.saveSessionSync(sess); else Store.saveSession(sess);
-    } catch (e) {}
+    } catch (e) { Logger.warn('session', '保存播放会话失败', e); }
   }
   function throttleSaveSession() {
     const now = Date.now();
@@ -2471,22 +2508,21 @@ const App = (() => {
       const text = await MusicAPI.getLyric(song.id, song);
       const cur = Player.currentSong();
       if (!cur || String(cur.id) !== String(song.id)) return;
-      lyricLines = MusicAPI.parseLyric(text);
-      const html = lyricLines.length
-        ? lyricLines.map((l, i) => `<div class="lyric-line" data-i="${i}">${esc(l.text)}</div>`).join('')
-        : '<div class="no-lyric">暂无歌词</div>';
-      $('#lyricBody').innerHTML = html;
-      const detailBox = $('#detailLyricBody');
-      if (detailBox && currentView === 'detail') detailBox.innerHTML = html;
-      // 桌面歌词开着时同步刷新
+      // 详情页歌词由 updateDetailForSong→loadDetailLyric 负责（那里有竞态保护 + 独立 DOM），此处只更新侧边栏与桌面歌词
+      if (currentView !== 'detail') {
+        lyricLines = MusicAPI.parseLyric(text);
+        $('#lyricBody').innerHTML = lyricLines.length
+          ? lyricLines.map((l, i) => `<div class="lyric-line" data-i="${i}">${esc(l.text)}</div>`).join('')
+          : '<div class="no-lyric">暂无歌词</div>';
+      }
       lyricPush(true);
     } catch (e) {
       const cur = Player.currentSong();
       if (!cur || String(cur.id) !== String(song.id)) return;
-      $('#lyricBody').innerHTML = '<div class="no-lyric">暂无歌词</div>';
-      const detailBox = $('#detailLyricBody');
-      if (detailBox) detailBox.innerHTML = '<div class="no-lyric">暂无歌词</div>';
-      lyricLines = [];
+      if (currentView !== 'detail') {
+        $('#lyricBody').innerHTML = '<div class="no-lyric">暂无歌词</div>';
+        lyricLines = [];
+      }
       lyricPush(true);
     }
     pushTrayState(); // 切歌后同步托盘歌曲信息
@@ -3006,7 +3042,7 @@ const App = (() => {
     }
     catch (e) { applyTheme(DEFAULT_THEME); }
     // 动态效果：恢复上次的下雨 / 下雪 / 落叶设置
-    try { applyWeatherFx((Store.getSettings() || {}).weatherFx || 'none'); } catch (e) {}
+    try { applyWeatherFx((Store.getSettings() || {}).weatherFx || 'none'); } catch (e) { Logger.warn('init', '恢复动态效果失败', e); }
     Player.setCallbacks(onPlayerUpdate, onSongChange);
     Player.setExtender(extendQueueWithReco);
     bindEvents();
@@ -3023,7 +3059,7 @@ const App = (() => {
         if (mb && sess.mode && labels[sess.mode]) mb.title = labels[sess.mode];
         updateModeIcon(sess.mode);
       }
-    } catch (e) {}
+    } catch (e) { Logger.warn('init', '恢复上次播放会话失败', e); }
     bindTrayCmd();
     pushTrayState(); // 启动即同步一次托盘（歌曲/音量/动态效果）
     // 关闭窗口前同步保存会话，保证进度落盘

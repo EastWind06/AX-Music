@@ -3,6 +3,7 @@
  * 统一桥接窗口控制、数据持久化、桌面歌词、多平台抓取、LX 音源与在线 API
  */
 const { app, ipcMain, shell } = require('electron');
+const fs = require('fs');
 const path = require('path');
 const storage = require('./storage');
 const lxManager = require('./lx-manager');
@@ -264,6 +265,19 @@ function registerIPC() {
       console.error('[MusicAPI] request error', p, err.message);
       return { code: 500, error: err.message };
     }
+  });
+
+  // 渲染层日志落盘到 app.log（环形：超过 1MB 截断保留后半段）
+  ipcMain.on('log:write', (e, { level, scope, line }) => {
+    try {
+      const logPath = path.join(ROOT_DIR, 'app.log');
+      const text = String(line || '').slice(0, 1000) + '\n';
+      if (fs.existsSync(logPath) && fs.statSync(logPath).size > 1024 * 1024) {
+        const prev = fs.readFileSync(logPath, 'utf8');
+        fs.writeFileSync(logPath, prev.slice(-512 * 1024));
+      }
+      fs.appendFileSync(logPath, text);
+    } catch (err) { /* 日志写入失败不影响主流程 */ }
   });
 
   ipcMain.handle('shell:openExternal', (e, url) => shell.openExternal(url));

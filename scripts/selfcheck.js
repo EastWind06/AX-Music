@@ -65,7 +65,8 @@ const MODULES = {
   BatchBar: 'batch-bar.js',
   DesktopLyric: 'desktop-lyric.js',
   Recommender: 'recommend.js',
-  MusicAPI: 'api.js'
+  MusicAPI: 'api.js',
+  Logger: 'logger.js'
 };
 
 // 1) 收集所有渲染层 js 源码

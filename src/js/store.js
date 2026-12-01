@@ -193,7 +193,7 @@ const Store = (() => {
     data.lastSession = s;
     // 退出前的同步保存，避免异步 IPC 来不及落盘
     if (window.melody && window.melody.saveDataSync) {
-      try { window.melody.saveDataSync(data); } catch (e) {}
+      try { window.melody.saveDataSync(data); } catch (e) { if (window.Logger) Logger.warn('store', '同步保存数据失败', e); }
     }
   }
 

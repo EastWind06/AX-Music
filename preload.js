@@ -82,6 +82,9 @@ contextBridge.exposeInMainWorld('melody', {
   trayState: (s) => ipcRenderer.send('tray:state', s),
   onTrayCmd: (cb) => ipcRenderer.on('tray:cmd', (e, cmd) => cb(cmd)),
 
+  // 日志：渲染层错误落盘到 app.log
+  logWrite: (level, scope, line) => ipcRenderer.send('log:write', { level, scope, line }),
+
   // 外部链接
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url)
 });
