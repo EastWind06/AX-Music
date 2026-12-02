@@ -163,7 +163,7 @@ function registerIPC() {
               ct.includes('audio') || ct.includes('octet-stream') || ct.includes('video') ||
               (resp.body && resp.body.length > 1000 && !ct.includes('text/html'))
             );
-            done({ ok, statusCode: resp.statusCode, contentType: ct });
+            done({ ok, statusCode: resp.statusCode, contentType: ct, finalUrl: u });
           });
         };
         check(url, 0);

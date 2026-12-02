@@ -2,14 +2,14 @@
 
 简洁好用的桌面音乐播放器，带个性化推荐播放。
 
-![版本](https://img.shields.io/badge/版本-v2.0.34-blue) ![平台](https://img.shields.io/badge/平台-Windows-lightgrey) ![协议](https://img.shields.io/badge/许可-Apache--2.0-green)
+![版本](https://img.shields.io/badge/版本-v2.0.35-blue) ![平台](https://img.shields.io/badge/平台-Windows-lightgrey) ![协议](https://img.shields.io/badge/许可-Apache--2.0-green)
 
 ## 下载
 
 | 文件 | 说明 |
 |---|---|
-| [AX-Music-2.0.34-Setup.exe](https://github.com/EastWind06/AX-Music/releases/download/v2.0.34/AX-Music-2.0.34-Setup.exe) | 安装版（推荐） |
-| [AX-Music-2.0.34-win64.zip](https://github.com/EastWind06/AX-Music/releases/download/v2.0.34/AX-Music-2.0.34-win64.zip) | 免安装绿色版 |
+| [AX-Music-2.0.35-Setup.exe](https://github.com/EastWind06/AX-Music/releases/download/v2.0.35/AX-Music-2.0.35-Setup.exe) | 安装版（推荐） |
+| [AX-Music-2.0.35-win64.zip](https://github.com/EastWind06/AX-Music/releases/download/v2.0.35/AX-Music-2.0.35-win64.zip) | 免安装绿色版 |
 | [AX-Music-Mobile-1.3.3.apk](https://github.com/EastWind06/AX-Music/releases/download/mobile-v1.3.3/AX-Music-Mobile-1.3.3.apk) | 手机版 v1.3.3（Android 8.0+） |
 
 > 其他版本请前往 [Releases](https://github.com/EastWind06/AX-Music/releases) 页面下载。

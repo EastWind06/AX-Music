@@ -601,6 +601,25 @@ const MusicAPI = (() => {
     return { ok: false, outer: false };
   }
 
+  /** 网易外链兜底（与移动端同款通道）：music.163.com 的外链服务按歌曲 ID 302
+   *  到网易 CDN 上「这首歌自己的文件」，其可播判定与 /song/url API 不同——
+   *  一些 API 判为 VIP/无版权的歌，外链仍能给出完整原曲。
+   *  拿到链接后仍要过 acceptUrl 时长校验，拿不到就静默回落。 */
+  async function wyOuterFallback(song, src) {
+    if (src !== 'wy' || !window.melody || !window.melody.checkUrl) return null;
+    const songId = song.songId || song.id || song.songmid;
+    if (!songId) return null;
+    try {
+      const outerUrl = 'https://music.163.com/song/media/outer/url?id=' + songId;
+      const chk = await withTimeout(window.melody.checkUrl(outerUrl), 9000);
+      if (!chk || !chk.ok || !chk.finalUrl) return null;
+      // 外链重定向目标由网易按 ID 决定，身份本身可靠；时长校验兜住「试听片段/替换内容」
+      if (await acceptUrl(chk.finalUrl, song)) return chk.finalUrl;
+      logWarn(`网易外链兜底被时长校验拦下：${song.title} - ${song.artist}`);
+    } catch (e) { /* 回落 */ }
+    return null;
+  }
+
   /* ---------- 原曲校验 ----------
    * 音源脚本内部把「按歌曲 ID 取流」和「按歌名+歌手搜索取第一条」两类通道放在一起竞速，
    * 后者经常先返回，于是搜到的是同名现场版 / 翻唱 / DJ 版（听起来「不是原曲」）。
@@ -711,6 +730,11 @@ const MusicAPI = (() => {
       if (r.outer) break;   // 网易外链校验失败（VIP 403/404）：重试结果必然相同
       await new Promise(res => setTimeout(res, 200));
     }
+
+    // 1.5) 网易外链兜底：按 ID 302 到网易 CDN 的原曲文件，VIP/无版权判定与 API 不同，
+    //      常能直接拿到完整原曲（移动端同款通道，仍有时长校验保底）
+    const viaOuter = await wyOuterFallback(song, src);
+    if (viaOuter) return viaOuter;
 
     // 2) 跨平台兜底：只认严格匹配的「同一首歌」（歌名一致 + 歌手一致 + 时长接近，
     //    排除翻唱/Live/伴奏），并发取流后按优先级逐个校验，不再「谁先返回用谁」
