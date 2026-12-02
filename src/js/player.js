@@ -80,7 +80,7 @@ const Player = (() => {
 
     // 与洛雪行为一致：没有音源就提示，不替换歌曲、不自动切歌
     if (!item.url) {
-      showNoSource();
+      showNoSource(MusicAPI.getLastFailReason && MusicAPI.getLastFailReason());
       return;
     }
 
@@ -197,7 +197,7 @@ const Player = (() => {
   }
 
   /** 与洛雪一致：音源无效只提示，不强行切歌、不替换成演示曲 */
-  function showNoSource() {
+  function showNoSource(reason) {
     loadToken++;
     clearTimeout(audio._validityTimer);
     if (audio._errorHandler) {
@@ -207,7 +207,10 @@ const Player = (() => {
     audio.pause();
     audio.removeAttribute('src');
     audio.load();
-    if (typeof showToast === 'function') showToast('该歌曲暂无音源');
+    if (typeof showToast === 'function') {
+      // 音源只给了同名错版（现场/翻唱/DJ 版）时，宁可不出声也不冒充原曲
+      showToast(reason === 'mismatch' ? '未找到原版音源，已跳过非原唱版本' : '该歌曲暂无音源');
+    }
     onUpdate({ playing: false, loading: false });
   }
 

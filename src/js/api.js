@@ -517,9 +517,24 @@ const MusicAPI = (() => {
    * 同平台智能匹配：榜单/最近播放等歌曲只有平台 ID、缺少洛雪 musicInfo（songmid/hash 等），
    * 直接请求音源会「没资源」。按 歌名+歌手 在同一平台搜索，找到同一首歌的真实 musicInfo。
    */
-  /** 排除翻唱/现场/Remix 等非原唱版本 */
+  /** 排除翻唱/现场/Remix 等非原唱版本（「女生版 / DJ版 / 钢琴版」这类括号变体也算） */
   function isCoverVersion(name) {
-    return /翻唱|原唱|cover|live|现场|演唱会|音乐会|remix|混音|伴奏|instrumental|纯音乐|dj|版本|\bdemo\b|仿唱|模仿/i.test(String(name || ''));
+    const s = String(name || '');
+    if (/翻唱|原唱|cover|live|现场|演唱会|音乐会|remix|混音|伴奏|instrumental|纯音乐|dj|版本|\bdemo\b|仿唱|模仿|片段|试听|清唱|加速|降速/i.test(s)) return true;
+    return /[（(\[【][^)）\]】]{0,12}版[)）\]】]/.test(s);
+  }
+
+  /** 歌手名归一化：去掉括号里的英文名/别名，如「陈翔 (Sean Chen)」→「陈翔」 */
+  function normArtist(name) {
+    return normStr(String(name || '').replace(/[（(\[【][^)）\]】]*[)）\]】]/g, ''));
+  }
+  function splitArtists(str) {
+    return String(str || '').split(/[、&/,;；]/).map(normArtist).filter(Boolean);
+  }
+
+  /** 时长差容忍度：4~10 秒（含前奏尾巴差异），足以识别「同名不同版」 */
+  function durTolerance(expected) {
+    return Math.max(4000, Math.min(10000, Math.round(expected * 0.04)));
   }
 
   async function findMatchingLXSong(song, src) {
@@ -530,32 +545,36 @@ const MusicAPI = (() => {
       // 用模块内归一化 search()（结果带 .lx 原始 musicInfo），而不是原始 lxSearch
       const songs = await search(song.title + ' ' + (song.artist || ''), 12, 1, src);
       const tN = normStr(song.title);
-      const artists = String(song.artist || '').split(/[,、/&]/).map(normStr).filter(Boolean);
+      const tArt = splitArtists(song.artist);
+      const expectDur = Number(song.duration) || 0;
+      // 目标本身是翻唱/Live 时不做「原曲过滤」，否则会一首也匹配不到
+      const strictClean = !isCoverVersion(song.title) && !isCoverVersion(song.album);
       const candidates = [];
       for (const s of songs) {
         const sN = normStr(s.title);
-        // 歌名须互相包含
-        if (!sN || (!sN.includes(tN) && !tN.includes(sN))) continue;
-        const sArtists = String(s.artist || '').split(/[,、/&]/).map(normStr);
-        const artistHit = !artists.length || sArtists.some(a => artists.some(b => a && (a.includes(b) || b.includes(a))));
+        // 歌名必须完全一致：包含匹配会把「烟火（Cover 陈翔）」之类当成原曲
+        if (!sN || sN !== tN) continue;
+        const sArt = splitArtists(s.artist);
+        const artistHit = !tArt.length || sArt.some(a => tArt.some(b => a === b ||
+          (a.length >= 2 && b.length >= 2 && (a.includes(b) || b.includes(a)) && Math.abs(a.length - b.length) <= 6)));
         if (!artistHit) continue;
-        // 原唱版本优先，翻唱/Live 靠后；歌名完全一致再优先
-        const penalty = isCoverVersion(s.title) || isCoverVersion(s.album) ? 1 : 0;
-        const exact = sN === tN ? 0 : 1;
-        candidates.push({ s, penalty, exact });
+        const cover = isCoverVersion(s.title) || isCoverVersion(s.album);
+        if (strictClean && cover) continue;
+        // 时长对不上直接排除（能挡掉「118 秒现场片段」这类同名错版）
+        if (expectDur && s.duration && Math.abs(s.duration - expectDur) > durTolerance(expectDur)) continue;
+        const durDiff = (expectDur && s.duration) ? Math.abs(s.duration - expectDur) : 0;
+        candidates.push({ s, penalty: cover ? 1 : 0, durDiff });
       }
-      candidates.sort((a, b) => (a.penalty - b.penalty) || (a.exact - b.exact));
+      candidates.sort((a, b) => (a.penalty - b.penalty) || (a.durDiff - b.durDiff));
       if (candidates.length) {
         matched = candidates[0].s;
-        // 把惩罚标记带出去：跨平台竞速时干净版本优先采用
+        // 把惩罚标记带出去：跨平台兜底时干净版本优先采用
         matched._penalty = candidates[0].penalty;
       }
     } catch (e) { /* 匹配失败回落 null */ }
     if (matched && matched.lx) {
-      // 把匹配结果回写到歌曲对象，后续歌词/封面/播放都能用上真实 musicInfo
-      if (!song.lx) song.lx = matched.lx;
-      if (!song.songId) song.songId = matched.songId || matched.id;
-      if (!song.fileHash && matched.fileHash) song.fileHash = matched.fileHash;
+      // 只补封面/时长这类展示字段；不再回写 song.lx / songId / fileHash
+      // —— 那是别的平台的标识，写回后会污染本平台请求，导致「换哪个接口都一样」
       if (!song.cover && matched.cover) song.cover = matched.cover;
       if (!song.duration && matched.duration) song.duration = matched.duration;
     } else {
@@ -582,26 +601,86 @@ const MusicAPI = (() => {
     return { ok: false, outer: false };
   }
 
-  /** 并发竞速：任一 Promise 成功（非空）立即返回其值，全部失败返回 null */
-  function raceSuccess(promises) {
+  /* ---------- 原曲校验 ----------
+   * 音源脚本内部把「按歌曲 ID 取流」和「按歌名+歌手搜索取第一条」两类通道放在一起竞速，
+   * 后者经常先返回，于是搜到的是同名现场版 / 翻唱 / DJ 版（听起来「不是原曲」）。
+   * 这里对拿到的链接做两道校验：链接里带本歌 ID 直接信任，否则实测音频时长与原曲比对。
+   */
+  function logWarn(msg) {
+    try { if (typeof Logger !== 'undefined') Logger.warn('audio', msg); } catch (e) { /* 忽略 */ }
+  }
+
+  /** 音频实测时长缓存（ms），0 表示探测失败 */
+  const durationProbeCache = new Map();
+
+  /** 用隐藏 audio 读 metadata 取真实时长（跨域也能读 duration，不需要 CORS） */
+  function probeAudioDuration(url) {
+    if (!url) return Promise.resolve(0);
+    if (durationProbeCache.has(url)) return Promise.resolve(durationProbeCache.get(url));
     return new Promise(resolve => {
-      let pending = promises.length;
-      if (!pending) return resolve(null);
+      const audio = document.createElement('audio');
       let done = false;
-      promises.forEach(p => p.then(v => {
+      const finish = v => {
         if (done) return;
-        if (v) { done = true; resolve(v); }
-        else if (--pending === 0 && !done) { done = true; resolve(null); }
-      }, () => {
-        if (--pending === 0 && !done) { done = true; resolve(null); }
-      }));
+        done = true;
+        clearTimeout(timer);
+        audio.removeEventListener('loadedmetadata', onMeta);
+        audio.removeEventListener('error', onErr);
+        try { audio.removeAttribute('src'); audio.load(); } catch (e) { /* 忽略 */ }
+        durationProbeCache.set(url, v);
+        if (durationProbeCache.size > 200) durationProbeCache.delete(durationProbeCache.keys().next().value);
+        resolve(v);
+      };
+      const onMeta = () => finish(isFinite(audio.duration) && audio.duration > 0 ? Math.round(audio.duration * 1000) : 0);
+      const onErr = () => finish(0);
+      const timer = setTimeout(() => finish(0), 6000);
+      audio.preload = 'metadata';
+      audio.addEventListener('loadedmetadata', onMeta, { once: true });
+      audio.addEventListener('error', onErr, { once: true });
+      audio.src = url;
     });
+  }
+
+  /** 链接里是否带着这首歌的平台 ID（QQ 的 C400<mid>.m4a、网易的 ?id=xxx 都会带） */
+  function urlCarriesSongId(url, song) {
+    const u = String(url || '');
+    const ids = [song.songId, song.id, song.songmid, song.fileHash]
+      .filter(Boolean).map(String).filter(s => s.length >= 4);
+    if (!ids.length) return false;
+    return ids.some(id => {
+      // 长 ID（QQ mid / 酷狗 hash）在链接里出现即认定同一首
+      if (id.length >= 6 && u.includes(id)) return true;
+      // 短 ID（网易 8 位以内的数字 id）只认参数形式，避免和资源路径数字撞车
+      const safe = id.replace(/[^\w]/g, '');
+      if (!safe) return false;
+      return new RegExp('[?&](?:id|ids|mid|songmid|hash|rid)=' + safe + '(?:[&.]|$)', 'i').test(u);
+    });
+  }
+
+  /** 最近一次取流失败的原因：mismatch=只拿到同名错版 / none=完全没资源 */
+  let lastFailReason = '';
+  function getLastFailReason() { return lastFailReason; }
+
+  /** 校验一条链接是不是「这首歌」；无法验证（时长未知 / 探测失败）时不拦截 */
+  async function acceptUrl(url, song) {
+    if (!url) return false;
+    const expected = Number(song.duration) || 0;
+    if (!expected) return true;
+    if (urlCarriesSongId(url, song)) return true;
+    const actual = await probeAudioDuration(url);
+    if (!actual) return true;
+    if (Math.abs(actual - expected) <= durTolerance(expected)) return true;
+    lastFailReason = 'mismatch';
+    logWarn(`疑似错版（实测 ${(actual / 1000).toFixed(1)}s ≠ 原曲 ${(expected / 1000).toFixed(1)}s）：${song.title} - ${song.artist}`);
+    return false;
   }
 
   async function getSongUrlViaLX(song) {
     if (!window.melody || !window.melody.lxCall) return null;
     const src = song.source || 'wy';
     const type = song.quality || '128k';
+    const deadline = Date.now() + 15000;   // 整体预算：超时就不让用户干等
+    lastFailReason = '';
 
     // 直接把洛雪搜索返回的原始 musicInfo 交给音源，保留 songmid/hash/mid 等平台字段
     const buildInfo = (ms, platform) => {
@@ -619,51 +698,55 @@ const MusicAPI = (() => {
       };
     };
 
-    // 第一次：用歌曲自带信息直接请求
-    const musicInfo = buildInfo(song);
-    if (song.fileHash) musicInfo.hash = song.fileHash;
-    if (song.songmid) musicInfo.songmid = song.songmid;
-    let r = await requestUrlOnce(src, musicInfo, type);
-    if (r.ok) return r.url;
-
-    // 网易外链校验失败（VIP 403/404）时，重试结果必然相同，直接进入智能匹配；
-    // 其他瞬时抖动错误才做短暂重试
-    if (!r.outer) {
-      await new Promise(res => setTimeout(res, 250));
-      r = await requestUrlOnce(src, musicInfo, type);
-      if (r.ok) return r.url;
+    // 1) 本平台按 ID 取流；拿到链接先校验，不符就再取一次（重试有机会命中按 ID 的通道）
+    for (let attempt = 0; attempt < 2 && Date.now() < deadline; attempt++) {
+      const musicInfo = buildInfo(song);
+      if (song.fileHash) musicInfo.hash = song.fileHash;
+      if (song.songmid) musicInfo.songmid = song.songmid;
+      const r = await requestUrlOnce(src, musicInfo, type);
+      if (r.ok) {
+        if (await acceptUrl(r.url, song)) return r.url;
+        continue;
+      }
+      if (r.outer) break;   // 网易外链校验失败（VIP 403/404）：重试结果必然相同
+      await new Promise(res => setTimeout(res, 200));
     }
 
-    // 智能适配 + 跨平台兜底全部并行：同平台/其他平台的搜索并发，
-    // 各平台取链接也并发。为避免竞速抢到 Live/翻唱错版：
-    // 先只竞速「干净匹配」（无惩罚标记）的平台，3.5 秒内没拿到结果，
-    // 才让带惩罚标记的平台一起加入竞速兜底
-    const targets = [src, 'kw', 'kg', 'tx', 'mg'].filter((v, i, a) => a.indexOf(v) === i);
-    const matchedList = await Promise.all(
-      targets.map(t => findMatchingLXSong(song, t).catch(() => null))
-    );
-    const mkUrlPromise = (i) => {
-      const m = matchedList[i];
-      const info = buildInfo(m, targets[i]);
+    // 2) 跨平台兜底：只认严格匹配的「同一首歌」（歌名一致 + 歌手一致 + 时长接近，
+    //    排除翻唱/Live/伴奏），并发取流后按优先级逐个校验，不再「谁先返回用谁」
+    const targets = [src, 'tx', 'kg', 'kw', 'mg'].filter((v, i, a) => a.indexOf(v) === i);
+    const matchedList = await withTimeout(
+      Promise.all(targets.map(t => findMatchingLXSong(song, t).catch(() => null))), 8000
+    ) || [];
+    const plan = [];
+    targets.forEach((t, i) => { if (matchedList[i]) plan.push({ t, m: matchedList[i], i }); });
+    plan.sort((a, b) => ((a.m._penalty || 0) - (b.m._penalty || 0)) || (a.i - b.i));
+    if (!plan.length) {
+      if (!lastFailReason) lastFailReason = 'none';
+      return null;
+    }
+
+    const urls = new Array(plan.length).fill(null);
+    const budget = Math.max(3000, Math.min(9000, deadline - Date.now()));
+    await withTimeout(Promise.all(plan.map(({ t, m }, k) => {
+      const info = buildInfo(m, t);
       if (m.fileHash) info.hash = m.fileHash;
-      return requestUrlOnce(targets[i], info, type).then(x => (x && x.ok) ? x.url : null);
-    };
-    const cleanIdx = [], fallIdx = [];
-    matchedList.forEach((m, i) => {
-      if (!m) return;
-      (m._penalty ? fallIdx : cleanIdx).push(i);
-    });
-    if (cleanIdx.length) {
-      const early = await withTimeout(raceSuccess(cleanIdx.map(mkUrlPromise)), 3500);
-      if (early) return early;
-      // 干净平台还没出结果：与惩罚平台一起竞速（干净平台的请求继续在跑）
-      return await raceSuccess([...cleanIdx, ...fallIdx].map(mkUrlPromise));
+      return requestUrlOnce(t, info, type)
+        .then(x => { urls[k] = (x && x.ok) ? x.url : null; })
+        .catch(() => { /* 单平台失败不影响其他 */ });
+    })), budget);
+
+    for (let k = 0; k < plan.length; k++) {
+      if (urls[k] && await acceptUrl(urls[k], song)) return urls[k];
     }
-    return await raceSuccess(fallIdx.map(mkUrlPromise));
+    if (!lastFailReason) lastFailReason = 'none';
+    logWarn(`所有平台均未取到原版音源：${song.title} - ${song.artist}`);
+    return null;
   }
 
   /** 获取歌曲播放 URL：只走洛雪音源，不用别的平台 ID 错误兜底（避免播成翻唱）；带链接缓存 */
   async function getSongUrl(id, song) {
+    lastFailReason = '';
     const demo = DemoLibrary.getById(id);
     if (demo) return demo.url;
     if (!song) return null;
@@ -978,6 +1061,6 @@ const MusicAPI = (() => {
     getSongUrl, getSongUrlViaLX, getSongUrls, getLyric, getCover, fixCover, parseLyric, topSongs, getCharts,
     getComments, getShareText, findWySongId,
     buildCandidatePool, normalizeSong, inferTags, findDemoSubstitute,
-    invalidateSongUrl
+    invalidateSongUrl, getLastFailReason
   };
 })();
