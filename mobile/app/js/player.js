@@ -9,6 +9,8 @@ const Player = (() => {
   let mode = 'loop';     // loop | single | shuffle | smart
   let onUpdate = () => {};
   let onSongChange = () => {};
+  let onNoSource = null;
+  let autoSkipNoSource = false;
   let playStartTime = 0;
   let countedComplete = false;
   let skipTriggeredByUser = false;
@@ -197,9 +199,10 @@ const Player = (() => {
     };
   }
 
-  /** 与洛雪一致：音源无效只提示，不强行切歌、不替换成演示曲 */
+  /** 无音源处理：支持推荐/漫游模式自动跳过并拉黑，普通模式保持提示不强切 */
   function showNoSource() {
-    loadToken++;
+    const failedSong = currentSong();
+    const token = ++loadToken;
     clearTimeout(audio._validityTimer);
     if (audio._errorHandler) {
       audio.removeEventListener('error', audio._errorHandler);
@@ -208,24 +211,68 @@ const Player = (() => {
     audio.pause();
     audio.removeAttribute('src');
     audio.load();
-    if (typeof showToast === 'function') showToast('该歌曲暂无音源');
+    if (typeof onNoSource === 'function' && failedSong) {
+      try { onNoSource(failedSong); } catch (e) {}
+    }
     onUpdate({ playing: false, loading: false });
+    if (autoSkipNoSource && queue.length > 1 && loadFailCount < Math.min(5, queue.length - 1)) {
+      loadFailCount++;
+      if (typeof showToast === 'function') showToast('该歌曲暂无音源，正在切下一首…');
+      setTimeout(() => {
+        if (token === loadToken) next(false);
+      }, 360);
+      return;
+    }
+    if (typeof showToast === 'function') showToast('该歌曲暂无音源');
   }
 
-  function handleLoadFailure(url) {
-    if (!queue[current] || queue[current].url !== url) return;
-    // 移动端增强：在线音轨加载失败 → 回落到内置离线音轨（仅尝试一次，避免死循环）
-    const song = queue[current].song;
+  async function handleLoadFailure(url) {
+    const item = queue[current];
+    if (!item || item.url !== url) return;
+    const song = item.song;
+    const token = loadToken;
+
+    // 在线歌曲 CDN 链接失效时，强制清缓存并重新跨平台取一次新链（最多重试 1 次）
+    if (song && song.online && !item._freshRetryTried) {
+      item._freshRetryTried = true;
+      item.url = null;
+      if (MusicAPI.invalidateSongUrl) MusicAPI.invalidateSongUrl(song);
+      onUpdate({ loading: true });
+      let freshUrl = null;
+      try {
+        freshUrl = await MusicAPI.getSongUrl(song.id, song, { forceFresh: true, excludeUrl: url });
+      } catch (e) { freshUrl = null; }
+      if (token !== loadToken) return;
+      if (freshUrl && freshUrl !== url) {
+        item.url = freshUrl;
+        clearTimeout(audio._validityTimer);
+        if (audio._errorHandler) audio.removeEventListener('error', audio._errorHandler);
+        audio._errorHandler = () => {
+          if (token !== loadToken || audio.currentSrc !== freshUrl) return;
+          handleLoadFailure(freshUrl);
+        };
+        audio.addEventListener('error', audio._errorHandler);
+        onUpdate({ loading: false });
+        audio.src = freshUrl;
+        audio.load();
+        audio.play().catch(() => {});
+        audio._validityTimer = setTimeout(() => {
+          if (token !== loadToken) return;
+          if (audio.paused && (!audio.duration || audio.duration < 0.1)) handleLoadFailure(freshUrl);
+        }, 8000);
+        return;
+      }
+    }
+
+    // 移动端增强：非在线曲目加载失败 → 回落到内置离线音轨（仅尝试一次，避免死循环）
     const fallback = MusicAPI.getFallbackUrl ? MusicAPI.getFallbackUrl(song, url) : null;
-    if (fallback && fallback !== url && !queue[current]._fallbackTried) {
-      queue[current]._fallbackTried = true;
-      queue[current].url = fallback;
+    if (fallback && fallback !== url && !item._fallbackTried) {
+      item._fallbackTried = true;
+      item.url = fallback;
       clearTimeout(audio._validityTimer);
-      // 重新绑定错误监听，让离线音轨若仍失败可正确提示
       if (audio._errorHandler) audio.removeEventListener('error', audio._errorHandler);
-      const fbToken = loadToken;
       audio._errorHandler = () => {
-        if (fbToken !== loadToken || audio.currentSrc !== fallback) return;
+        if (token !== loadToken || audio.currentSrc !== fallback) return;
         showNoSource();
       };
       audio.addEventListener('error', audio._errorHandler);
@@ -235,7 +282,7 @@ const Player = (() => {
       if (typeof showToast === 'function') showToast('已切换离线演示音轨');
       return;
     }
-    queue[current].url = null;
+    item.url = null;
     if (MusicAPI.invalidateSongUrl) MusicAPI.invalidateSongUrl(song);
     showNoSource();
   }
@@ -305,10 +352,12 @@ const Player = (() => {
   function setCallbacks(update, songChange) {
     onUpdate = update; onSongChange = songChange;
   }
+  function setAutoSkipNoSource(flag) { autoSkipNoSource = !!flag; }
+  function setOnNoSource(fn) { onNoSource = fn; }
 
   return {
     setQueue, addToQueue, insertNext, play, pause, toggle, next, prev, playAt,
     seek, setVolume, setMode, getMode, getQueue, getCurrentIndex,
-    currentSong, getAudio, setCallbacks, fmtTime, restore, getState
+    currentSong, getAudio, setCallbacks, setAutoSkipNoSource, setOnNoSource, fmtTime, restore, getState
   };
 })();

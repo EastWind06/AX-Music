@@ -278,13 +278,34 @@ const MusicAPI = (() => {
     return originals.length ? originals : all;
   }
 
-  async function backendUrl(song) {
+  const URL_TTL = 15 * 60 * 1000;
+
+  async function backendUrl(song, opts = {}) {
+    const lx = song.lx || {};
+    const rawId = lx.songmid || lx.songId || lx.id || song.songmid || song.id || '';
     const r = await apiPost('/api/musicurl', {
-      source: song.source || 'wy',
+      source: song.source || lx.source || 'wy',
       type: '128k',
-      musicInfo: { ...(song.lx || {}), id: song.lx && song.lx.songmid, songName: song.title, artist: song.artist, album: song.album }
-    }, 12000); // 收紧超时：失败快速回落离线音轨，不让切歌干等
-    return (r && r.url) || null;
+      forceFresh: !!opts.forceFresh,
+      excludeUrl: opts.excludeUrl || '',
+      musicInfo: {
+        ...lx,
+        id: rawId,
+        songId: lx.songId || rawId,
+        songmid: lx.songmid || rawId,
+        name: song.title || lx.name || '',
+        songName: song.title || lx.songName || '',
+        singer: song.artist || lx.singer || '',
+        artist: song.artist || lx.artist || '',
+        album: song.album || lx.album || ''
+      }
+    }, 15000);
+    let u = (r && r.url) || null;
+    if (u && typeof u === 'string') {
+      u = u.trim();
+      if (u.startsWith('//')) u = 'https:' + u;
+    }
+    return u;
   }
 
   async function backendLyric(song) {
@@ -330,25 +351,41 @@ const MusicAPI = (() => {
     return song && song.localAudio ? song.localAudio : OFFLINE_BASE + '1.wav';
   }
 
-  /** 播放器契约：返回可播放地址；离线/无音源时回落到本地合成音轨 */
-  async function getSongUrl(id, song) {
+  function getCachedUrl(ck, excludeUrl) {
+    if (!urlCache.has(ck)) return null;
+    const hit = urlCache.get(ck);
+    if (!hit) { urlCache.delete(ck); return null; }
+    if (typeof hit === 'string') return (excludeUrl && hit === excludeUrl) ? null : hit;
+    if (hit.url && hit.ts && (Date.now() - hit.ts) < URL_TTL) {
+      if (excludeUrl && hit.url === excludeUrl) return null;
+      return hit.url;
+    }
+    urlCache.delete(ck);
+    return null;
+  }
+
+  /** 播放器契约：返回可播放地址；15 分钟 TTL 缓存，绝不缓存失败空结果 */
+  async function getSongUrl(id, song, opts = {}) {
     const s = song || getById(id);
     if (!s) return null;
     const ck = 'url:' + s.id;
-    if (urlCache.has(ck)) return urlCache.get(ck);
+    if (!opts.forceFresh) {
+      const cached = getCachedUrl(ck, opts.excludeUrl);
+      if (cached) return cached;
+    }
 
     let url = null;
     if (s.online) {
       // 在线歌曲只走真实音源解析。解析失败必须返回 null，让播放器提示「暂无音源」，
       // 绝不能回落到本地合成音轨——那会点「晴天」却播到无关的演示音（牛头不对马嘴）。
-      if (hasBackend()) url = await backendUrl(s);
+      if (hasBackend()) url = await backendUrl(s, opts);
     } else if (s.demo) {
       // 本地演示曲直接用离线音轨：点击即播、断网可播、零等待。
       url = localUrl(s);
     } else {
       url = s.url || localUrl(s);
     }
-    remember(ck, url);
+    if (url) remember(ck, { url, ts: Date.now() });
     return url;
   }
 
@@ -530,7 +567,7 @@ const MusicAPI = (() => {
     if (n >= 10000) return (n / 10000).toFixed(1).replace(/\.0$/, '') + '万';
     return String(n);
   }
-  /** 预取下一首播放链接：切歌时缓存命中，几乎零等待（后台静默执行） */
+  /** 预取下一首播放链接与封面：切歌时缓存命中，几乎零等待（后台静默执行） */
   function prefetchNext() {
     try {
       const q = Player.getQueue();
@@ -538,8 +575,14 @@ const MusicAPI = (() => {
       const cur = Player.getCurrentIndex();
       const nextItem = q[(cur + 1) % q.length];
       const next = nextItem && (nextItem.song || nextItem);
-      if (next && next.online && !urlCache.has('url:' + next.id)) {
-        getSongUrl(next.id, next).catch(() => {});
+      if (next && next.online) {
+        if (!getCachedUrl('url:' + next.id)) {
+          getSongUrl(next.id, next).catch(() => {});
+        }
+        if (next.cover && /^https?:/.test(next.cover)) {
+          const img = new Image();
+          img.src = next.cover;
+        }
       }
     } catch (e) { /* ignore */ }
   }

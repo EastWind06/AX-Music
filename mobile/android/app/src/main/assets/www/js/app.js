@@ -262,6 +262,7 @@
       const dc = $('#heroDailyCover'), nc = $('#heroNewCover');
       if (dc && charts.hot[0]) dc.innerHTML = `<img src="${esc(charts.hot[0].cover)}" alt="" onerror="this.style.display='none'">`;
       if (nc && charts.newSongs[0]) nc.innerHTML = `<img src="${esc(charts.newSongs[0].cover)}" alt="" onerror="this.style.display='none'">`;
+      syncDiscoverPlayingState();
     }, 0);
     // 宝藏歌单库（桌面版 v2.0.15 同款逻辑）：
     // 1) 结果持久缓存到 localStorage，重进软件不重新抓取；
@@ -1228,10 +1229,65 @@
   }
 
   /* ------------------------------------------------------------ 播放控制 */
-  function playSongs(songs, startIndex = 0, autoOpen = true) {
+  let activeDiscoverPl = null;
+
+  function syncDiscoverPlayingState() {
+    const cur = Player.currentSong();
+    const audio = Player.getAudio();
+    const isPlaying = !!(cur && audio && !audio.paused);
+    const isLoading = !!($('#miniPlay') && $('#miniPlay').classList.contains('loading'));
+    document.body.classList.toggle('is-playing', isPlaying);
+
+    $$('.chart-row').forEach(r => {
+      r.classList.toggle('playing', !!(cur && r.dataset.playId === String(cur.id)));
+    });
+
+    $$('.hero-card[data-pl-id]').forEach(card => {
+      const id = card.dataset.plId;
+      const active = !!(cur && activeDiscoverPl === id);
+      const playing = active && isPlaying;
+      card.classList.toggle('is-active', active);
+      card.classList.toggle('is-playing', playing);
+      const btn = $('.hero-play', card);
+      if (btn) btn.innerHTML = ico(playing ? 'pause' : 'play');
+
+      const txt = $('.hero-txt', card);
+      if (txt) {
+        let pill = $('.hero-live-pill', txt);
+        if (active) {
+          if (!pill) {
+            pill = document.createElement('div');
+            pill.className = 'hero-live-pill';
+            txt.appendChild(pill);
+          }
+          const status = isLoading ? '加载中…' : (playing ? '正在播放' : '已暂停');
+          pill.innerHTML = `<span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span><span class="hero-live-txt">${status} · ${esc(cur.title || '')}</span>`;
+        } else if (pill) {
+          pill.remove();
+        }
+      }
+
+      if (active && cur) {
+        const cov = $('.hero-cover', card);
+        const url = MusicAPI.getCover(cur);
+        if (cov && url) {
+          const img = $('img', cov);
+          if (img) { if (img.src !== url) img.src = url; img.style.display = ''; }
+          else cov.innerHTML = `<img src="${esc(url)}" alt="" onerror="this.style.display='none'">`;
+        }
+      }
+    });
+  }
+
+  function playSongs(songs, startIndex = 0, autoOpen = true, sourceTag = null) {
     if (!songs || !songs.length) { showToast('这里还没有歌曲'); return; }
+    activeDiscoverPl = sourceTag || null;
+    if (Player.setAutoSkipNoSource) {
+      Player.setAutoSkipNoSource(sourceTag === 'daily' || sourceTag === 'roam');
+    }
     registerAll(songs);
     Player.setQueue(songs, startIndex);
+    syncDiscoverPlayingState();
     if (autoOpen && window.innerWidth <= 600) setTimeout(openNowPlaying, 220);
   }
 
@@ -1299,6 +1355,7 @@
       $('#npPlay').innerHTML = ico(playing ? 'pause' : 'play');
       $('#nowPlaying').classList.toggle('playing', playing);
       if (!playing) saveSessionNow();
+      syncDiscoverPlayingState();
     }
     if (u.loading) {
       $('#npTitle').textContent = '正在获取音源…';
@@ -1307,6 +1364,7 @@
       $('#npPlay').classList.add('loading');
       $('#miniPlay').innerHTML = ico('music');
       $('#npPlay').innerHTML = ico('music');
+      syncDiscoverPlayingState();
     } else {
       $('#miniPlay').classList.remove('loading');
       $('#npPlay').classList.remove('loading');
@@ -1352,8 +1410,9 @@
       renderSongDetail(song, detailList);
     }
     highlightQueue();
-    // 同步列表里的高亮
+    // 同步列表里的高亮与发现页播放态
     $$('.song-row').forEach(r => r.classList.toggle('playing', r.dataset.playId === String(song.id)));
+    syncDiscoverPlayingState();
   }
 
   /* ---- 封面动态取色（移植桌面版沉浸式背景） ---- */
@@ -1794,7 +1853,12 @@
       if (playBtn) {
         e.stopPropagation();
         const id = playBtn.dataset.playlistPlay;
-        playSongs(MusicAPI.getPlaylistSongs(id), 0);
+        if (activeDiscoverPl === id && Player.currentSong()) {
+          Player.toggle();
+          syncDiscoverPlayingState();
+          return;
+        }
+        playSongs(MusicAPI.getPlaylistSongs(id), 0, false, id);
         return;
       }
       const pl = e.target.closest('[data-pl-id]');
@@ -2039,7 +2103,7 @@
 
   function startRoaming() {
     const list = MusicAPI.getRecommend(30);
-    playSongs(list, 0, true);
+    playSongs(list, 0, true, 'roam');
     showToast('私人漫游已开启 · 共 ' + list.length + ' 首');
   }
 
@@ -2089,6 +2153,13 @@
   function bootApp() {
     Store.init().then(async () => {
       Player.setCallbacks(onPlayerUpdate, onSongChange);
+      if (Player.setOnNoSource) {
+        Player.setOnNoSource(song => {
+          if (song && song.id && typeof Recommender !== 'undefined' && Recommender.markUnplayable) {
+            Recommender.markUnplayable(song.id);
+          }
+        });
+      }
       Player.setVolume(70);
       await MusicAPI.probeBackend(); // 探测本地后台（在线搜索能力）
 

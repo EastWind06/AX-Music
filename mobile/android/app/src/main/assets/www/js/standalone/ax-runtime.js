@@ -734,6 +734,12 @@
     _isCover(name) {
       return /翻唱|原唱|cover|live|现场|演唱会|remix|混音|伴奏|instrumental|纯音乐|dj\b|dj版|karaoke|ktv/i.test(String(name || ''));
     },
+    _cleanBaseTitle(name) {
+      return String(name || '')
+        .replace(/[\(（\[【][^\)）\]】]{0,40}[\)）\]】]/g, ' ')
+        .replace(/\s*[-–—]\s*(?:live|现场|伴奏|纯音乐|remix|dj版?|cover|翻唱|影视原声|主题曲|插曲|片尾曲|片头曲|电视剧.*|电影.*|综艺.*)$/i, '')
+        .trim();
+    },
     /** 并发竞速：任一成功立即返回，全失败返回 null */
     _raceSuccess(promises) {
       return new Promise(resolve => {
@@ -750,92 +756,113 @@
     /** 用严格匹配的歌曲构建完整 musicInfo（保留各平台字段，交给音源脚本自己解析） */
     _buildMusicInfo(m, platform) {
       const x = m || {};
+      const id = x.songId || x.songmid || x.id || '';
+      const nm = x.name || x.songName || x.title || '';
+      const sg = x.singer || x.artist || '';
       return {
         ...x,
-        id: x.songId || x.songmid || x.id || '',
-        songId: x.songId || x.songmid || x.id || '',
-        songmid: x.songmid || x.songId || x.id || '',
+        id,
+        songId: id,
+        songmid: x.songmid || id,
         hash: x.hash || x.fileHash || '',
         source: platform,
-        name: x.name || x.songName || '',
-        songName: x.name || x.songName || '',
-        artist: x.singer || x.artist || '',
+        name: nm,
+        songName: nm,
+        singer: sg,
+        artist: sg,
         album: x.albumName || x.album || ''
       };
     },
-    /** 请求一次播放链接（只走 LX 音源脚本；网易外链额外做可用性校验） */
-    async _requestUrlOnce(platform, musicInfo, type) {
+    /** 请求一次播放链接（只走 LX 音源脚本；网易外链额外做可用性校验；支持 // 补全与 128k 降级） */
+    async _requestUrlOnce(platform, musicInfo, type, excludeUrl) {
       if (!this._lxSource || !this._lxSource.ready()) return null;
-      try {
-        const r = await this._lxSource.call('musicUrl', platform, { type: type || '128k', musicInfo });
-        const url = r && (typeof r === 'string' ? r : r.url || r.data);
-        if (url && typeof url === 'string' && url.startsWith('http')) {
-          // 音源脚本返回的可能是网易外链（VIP 会 403/404），必须校验；其他平台直链直接采用
-          if (/music\.163\.com\/song\/media\/outer\/url/i.test(url)) {
-            const ok = await this.checkUrl(url);
-            return ok ? url : null;
+      const tryQualities = (type && type !== '128k') ? [type, '128k'] : [type || '128k'];
+      for (const q of tryQualities) {
+        try {
+          const r = await this._lxSource.call('musicUrl', platform, { type: q, musicInfo });
+          let url = r && (typeof r === 'string' ? r : r.url || r.data);
+          if (url && typeof url === 'string') {
+            url = url.trim();
+            if (url.startsWith('//')) url = 'https:' + url;
+            if (url.startsWith('http')) {
+              if (excludeUrl && url === excludeUrl) continue;
+              // 音源脚本返回的可能是网易外链（VIP 会 403/404），必须校验；其他平台直链直接采用
+              if (/music\.163\.com\/song\/media\/outer\/url/i.test(url)) {
+                const ok = await this.checkUrl(url);
+                if (ok) return url;
+                continue;
+              }
+              return url;
+            }
           }
-          return url;
-        }
-      } catch (e) { /* 失败回落 */ }
+        } catch (e) { /* 失败回落 */ }
+      }
       return null;
     },
-    /** 同平台/跨平台严格匹配：歌名归一一致 + 歌手主名一致 + 原唱优先 + 时长接近 */
+    /** 同平台/跨平台严格匹配：清洗副标题 + 歌名归一 + 歌手主名 + 原唱优先 + 时长接近 */
     async _findMatchingSong(song, platform) {
       const name = song.name || song.songName || song.title || '';
       const singer = song.singer || song.artist || '';
       if (!name) return null;
+      const baseName = this._cleanBaseTitle(name) || name;
       const nName = this._normText(name);
+      const nBase = this._normText(baseName);
       const lead = String(singer).split(/[、,，/／&]/)[0].trim();
+      const leadNorm = this._normText(lead);
       try {
-        const r = await this.search(name + (singer ? ' ' + singer : ''), platform, 12);
+        const r = await this.search(baseName + (lead ? ' ' + lead : ''), platform, 12);
         const cands = [];
         for (const s of (r.songs || [])) {
-          if (this._normText(s.name) !== nName) continue;
-          if (lead && !String(s.singer || '').includes(lead)) continue;
+          const sn = this._normText(s.name);
+          const snBase = this._normText(this._cleanBaseTitle(s.name) || s.name);
+          const titleOk = sn === nName || snBase === nBase || (nBase.length >= 2 && (snBase.startsWith(nBase) || nBase.startsWith(snBase)));
+          if (!titleOk) continue;
+          if (leadNorm) {
+            const sSinger = this._normText(s.singer || '');
+            if (!sSinger.includes(leadNorm) && !leadNorm.includes(sSinger)) continue;
+          }
           const d1 = this._durSec(song), d2 = this._durSec(s);
-          if (d1 && d2 && Math.abs(d1 - d2) > 10) continue;
-          const penalty = (this._isCover(s.name) || this._isCover(s.albumName)) ? 1 : 0;
-          cands.push({ s, penalty });
+          if (d1 && d2 && Math.abs(d1 - d2) > 15) continue;
+          const exactBonus = (sn === nName || snBase === nBase) ? 0 : 1;
+          const coverPenalty = (this._isCover(s.name) || this._isCover(s.albumName)) ? 2 : 0;
+          cands.push({ s, penalty: exactBonus + coverPenalty });
         }
         cands.sort((a, b) => a.penalty - b.penalty);
         return cands.length ? cands[0].s : null;
       } catch (e) { return null; }
     },
-    async resolveMusicUrl({ source, musicInfo, type }) {
+    async resolveMusicUrl({ source, musicInfo, type, forceFresh, excludeUrl }) {
       await this.ready();
       const src = source || 'wy';
+      const TTL = 15 * 60 * 1000;
       const ck = src + '|' + (musicInfo && (musicInfo.songmid || musicInfo.songId || musicInfo.id)) + '|' + (type || '128k');
-      if (this.urlResultCache.has(ck)) return this.urlResultCache.get(ck);
-      const resolved = await this._resolveInner({ source: src, musicInfo, type: type || '128k' });
+      if (!forceFresh && this.urlResultCache.has(ck)) {
+        const hit = this.urlResultCache.get(ck);
+        if (hit && hit.ts && (Date.now() - hit.ts) < TTL && (!excludeUrl || hit.val.url !== excludeUrl)) {
+          return hit.val;
+        }
+        this.urlResultCache.delete(ck);
+      }
+      const resolved = await this._resolveInner({ source: src, musicInfo, type: type || '128k', excludeUrl });
       if (resolved && resolved.url) {
-        this.urlResultCache.set(ck, resolved);
-        if (this.urlResultCache.size > 100) this.urlResultCache.delete(this.urlResultCache.keys().next().value);
+        this.urlResultCache.set(ck, { val: resolved, ts: Date.now() });
+        if (this.urlResultCache.size > 120) this.urlResultCache.delete(this.urlResultCache.keys().next().value);
       }
       return resolved;
     },
-    async _resolveInner({ source, musicInfo, type }) {
-      // 只走 LX 音源脚本 + 严格 musicInfo 匹配，绝不用「别的平台 ID 拼外链」兜底——
-      // 那是牛头不对马嘴（点原创却播成翻唱/别的歌）的根源，与桌面版 getSongUrlViaLX 对齐。
+    async _resolveInner({ source, musicInfo, type, excludeUrl }) {
+      // 只走 LX 音源脚本 + 严格 musicInfo 匹配，优先 kw/kg 并发竞速，兼顾 wy 兜底（与桌面版 v2.1.3 对齐）
       const info = this._buildMusicInfo(musicInfo, source);
       // 1. 用搜索返回的真实 musicInfo 直接请求
-      let url = await this._requestUrlOnce(source, info, type);
+      let url = await this._requestUrlOnce(source, info, type, excludeUrl);
       if (url) return { url, via: '音源脚本' };
 
-      // 2. 同平台短暂重试（过滤瞬时抖动；网易外链校验失败因结果必然相同，直接跳过）
-      const isOuter = /music\.163\.com\/song\/media\/outer\/url/i.test(url || '');
-      if (!isOuter) {
-        await new Promise(r => setTimeout(r, 200));
-        url = await this._requestUrlOnce(source, info, type);
-        if (url) return { url, via: '音源脚本' };
-      }
-
-      // 3. 同平台 + 跨平台严格 musicInfo 匹配，各平台并发竞速，任一拿到可用链接立即采用
-      const targets = [source, 'kw', 'kg', 'tx', 'mg'].filter((v, i, a) => a.indexOf(v) === i);
+      // 2. 跨平台并发流式竞速（优先 kw/kg，命中即返，含 wy 兜底与同平台重搜）
+      const targets = ['kw', 'kg', 'tx', 'wy', 'mg', source].filter((v, i, a) => v && a.indexOf(v) === i);
       const matchPromises = targets.map(async p => {
         const m = await this._findMatchingSong(musicInfo || {}, p);
         if (!m) return null;
-        return await this._requestUrlOnce(p, this._buildMusicInfo(m, p), type);
+        return await this._requestUrlOnce(p, this._buildMusicInfo(m, p), type, excludeUrl);
       });
       const winner = await this._raceSuccess(matchPromises);
       if (winner) return { url: winner, via: '音源智能匹配' };

@@ -24,6 +24,24 @@ const Recommender = (() => {
   const RECENT_PENALTY_HOURS = 6;
 
   let profile = { tags: {}, artists: {}, totalWeight: 0 };
+  const UNPLAYABLE_TTL = 24 * 3600 * 1000;
+  const unplayableMap = new Map();
+
+  function markUnplayable(id) {
+    if (!id) return;
+    unplayableMap.set(String(id), Date.now());
+  }
+
+  function isUnplayable(id) {
+    if (!id) return false;
+    const ts = unplayableMap.get(String(id));
+    if (!ts) return false;
+    if (Date.now() - ts > UNPLAYABLE_TTL) {
+      unplayableMap.delete(String(id));
+      return false;
+    }
+    return true;
+  }
 
   /** 时间衰减函数 */
   function decay(ts) {
@@ -131,15 +149,30 @@ const Recommender = (() => {
    * @param {number} count - 需要数量
    * @param {number} exploreRate - 探索比例 0~1（越大越随机）
    */
-  function recommend(candidates, events, favorites, count = 30, exploreRate = 0.2) {
+  function recommend(candidates, events, favorites, count = 30, exploreRate = 0.2, excludeIds = null) {
     buildProfile(events, favorites);
     const recentIds = events.filter(e => e.type === 'play' || e.type === 'complete')
       .slice(-20).reverse().map(e => String(e.id));
 
     if (!candidates || candidates.length === 0) return [];
 
+    const excludeSet = excludeIds ? new Set(Array.from(excludeIds, String)) : null;
+    const seen = new Set();
+    const filtered = [];
+    for (const song of candidates) {
+      if (!song || !song.id) continue;
+      const sid = String(song.id);
+      if (seen.has(sid)) continue;
+      seen.add(sid);
+      if (isUnplayable(sid)) continue;
+      if (excludeSet && excludeSet.has(sid)) continue;
+      filtered.push(song);
+    }
+    const basePool = filtered.length ? filtered : candidates.filter(s => s && !isUnplayable(s.id));
+    if (!basePool.length) return [];
+
     // 1. 为每首候选打分
-    const scored = candidates.map(song => {
+    const scored = basePool.map(song => {
       const content = contentScore(song);
       const collab = collabScore(song, favorites);
       const fresh = freshnessPenalty(song, recentIds);
@@ -192,5 +225,5 @@ const Recommender = (() => {
     return { topTags, topArtists, totalWeight: profile.totalWeight };
   }
 
-  return { recommend, buildProfile, getProfileSummary, contentScore };
+  return { recommend, buildProfile, getProfileSummary, contentScore, markUnplayable, isUnplayable };
 })();

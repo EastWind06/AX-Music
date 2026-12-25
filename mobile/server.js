@@ -548,32 +548,43 @@ async function crossPlatformUrl(musicInfo) {
   return null;
 }
 
-async function resolveMusicUrl({ source, musicInfo, type }) {
+const URL_CACHE_TTL = 15 * 60 * 1000;
+const urlResultCache = new Map();
+
+async function resolveMusicUrl({ source, musicInfo, type, forceFresh, excludeUrl }) {
   const src = source || 'wy';
-  // 结果缓存（LRU 100）：同一首歌二次点播/预取命中，<1ms 直接返回
+  // 结果缓存（15 分钟 TTL + LRU 120）：同一首歌二次点播/预取命中，<1ms 直接返回
   const ck = src + '|' + (musicInfo && (musicInfo.songmid || musicInfo.songId || musicInfo.id)) + '|' + (type || '128k');
-  if (urlResultCache.has(ck)) return urlResultCache.get(ck);
-  const resolved = await resolveMusicUrlInner({ source: src, musicInfo, type: type || '128k' });
+  if (!forceFresh && urlResultCache.has(ck)) {
+    const hit = urlResultCache.get(ck);
+    if (hit && hit.ts && (Date.now() - hit.ts) < URL_CACHE_TTL && (!excludeUrl || hit.val.url !== excludeUrl)) {
+      return hit.val;
+    }
+    urlResultCache.delete(ck);
+  }
+  const resolved = await resolveMusicUrlInner({ source: src, musicInfo, type: type || '128k', excludeUrl });
   if (resolved && resolved.url) {
-    urlResultCache.set(ck, resolved);
-    if (urlResultCache.size > 100) urlResultCache.delete(urlResultCache.keys().next().value);
+    urlResultCache.set(ck, { val: resolved, ts: Date.now() });
+    if (urlResultCache.size > 120) urlResultCache.delete(urlResultCache.keys().next().value);
   }
   return resolved;
 }
 
-const urlResultCache = new Map();
-
-async function resolveMusicUrlInner({ source, musicInfo, type }) {
+async function resolveMusicUrlInner({ source, musicInfo, type, excludeUrl }) {
   const src = source || 'wy';
   // 1. LX 音源脚本（与桌面版一致的完整能力）
   if (lxSource && lxSource.ready()) {
     try {
       const info = { ...musicInfo, hash: musicInfo.hash || musicInfo.fileHash || '' };
       const r = await lxSource.call('musicUrl', src, { type: type || '128k', musicInfo: info });
-      const url = r && (typeof r === 'string' ? r : r.url || r.data);
+      let url = r && (typeof r === 'string' ? r : r.url || r.data);
       if (url && typeof url === 'string') {
-        const ok = await checkUrl(url);
-        if (ok) return { url: ok, via: '音源脚本' };
+        url = url.trim();
+        if (url.startsWith('//')) url = 'https:' + url;
+        if (!excludeUrl || url !== excludeUrl) {
+          const ok = await checkUrl(url);
+          if (ok && (!excludeUrl || ok !== excludeUrl)) return { url: ok, via: '音源脚本' };
+        }
       }
     } catch (e) { /* 继续兜底 */ }
   }
@@ -582,16 +593,16 @@ async function resolveMusicUrlInner({ source, musicInfo, type }) {
   if (src === 'kw' && songmid) {
     const u = await kwPlayUrl(songmid);
     const ok = u && await checkUrl(u);
-    if (ok) return { url: ok, via: '酷我直链' };
+    if (ok && (!excludeUrl || ok !== excludeUrl)) return { url: ok, via: '酷我直链' };
   }
   // 3. 网易外链 —— 仅限网易源（外站 ID 拼网易外链会解析成完全不相干的歌）
   if (src === 'wy' && songmid) {
     const ok = await checkUrl(wyOuterUrl(songmid));
-    if (ok) return { url: ok, via: '网易外链' };
+    if (ok && (!excludeUrl || ok !== excludeUrl)) return { url: ok, via: '网易外链' };
   }
   // 4. 跨平台严格匹配（防串歌：歌名一致 + 歌手匹配 + 时长接近）
   const viaCross = await crossPlatformUrl(musicInfo);
-  if (viaCross) return { url: viaCross, via: '跨平台匹配' };
+  if (viaCross && (!excludeUrl || viaCross !== excludeUrl)) return { url: viaCross, via: '跨平台匹配' };
   return { url: null, error: '未找到可播放的音频链接（可能是 VIP 歌曲，可导入 LX 音源脚本解锁）' };
 }
 
