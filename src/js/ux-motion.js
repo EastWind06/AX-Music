@@ -134,7 +134,7 @@ const UXMotion = (() => {
     audio.addEventListener('ended', () => setPlaying(false));
   }
 
-  /** 6. Ctrl+K / Cmd+K 快速聚焦搜索框 */
+  /** 6. Ctrl+K / Cmd+K 快速聚焦搜索框 & Esc 快速收起悬浮抽屉/面板 */
   function bindShortcuts() {
     document.addEventListener('keydown', e => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -144,6 +144,17 @@ const UXMotion = (() => {
           input.focus();
           input.select();
         }
+        return;
+      }
+      if (e.key === 'Escape') {
+        const drawer = document.getElementById('playlistDrawer');
+        const lyric = document.getElementById('lyricPanel');
+        const suggest = document.getElementById('suggestPanel');
+        const sqm = document.querySelector('.source-quick-menu.open');
+        if (drawer && drawer.classList.contains('open')) drawer.classList.remove('open');
+        if (lyric && lyric.classList.contains('open')) lyric.classList.remove('open');
+        if (suggest && suggest.classList.contains('open')) suggest.classList.remove('open');
+        if (sqm) sqm.classList.remove('open');
       }
     });
   }

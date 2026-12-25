@@ -2200,3 +2200,124 @@ html.low-perf .source-quick-menu {
   border: 1px solid var(--ux-line-2) !important;
   box-shadow: var(--ux-shadow-lg) !important;
 }
+
+
+/* =====================================================================
+   10. 发现页推荐大卡 & 榜单实时播放态（动态均衡器 + 播放中胶囊 + 封面光环）
+   ===================================================================== */
+.disc-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  min-width: 0;
+}
+.disc-controls .disc-play {
+  margin-top: 0 !important;
+  flex-shrink: 0;
+}
+.disc-now-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ux-surface) 84%, transparent);
+  border: 1px solid transparent;
+  backdrop-filter: blur(12px);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ux-ink);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-6px);
+  transition: max-width 0.34s var(--ux-snappy), opacity 0.24s var(--ux-ease), padding 0.28s var(--ux-snappy), transform 0.28s var(--ux-spring), border-color 0.22s var(--ux-ease);
+}
+.disc-now-pill.show {
+  max-width: 220px;
+  opacity: 1;
+  padding: 6px 12px 6px 10px;
+  border-color: var(--ux-line-2);
+  box-shadow: var(--ux-shadow-sm);
+  transform: translateX(0);
+}
+.disc-now-txt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.disc-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+  flex-shrink: 0;
+}
+.disc-eq i {
+  display: block;
+  width: 2.5px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--primary);
+  transition: height 0.2s var(--ux-ease);
+}
+.disc-banner.is-playing .disc-eq i:nth-child(1) {
+  animation: disc-eq-bar 0.62s ease-in-out infinite alternate;
+}
+.disc-banner.is-playing .disc-eq i:nth-child(2) {
+  animation: disc-eq-bar 0.48s ease-in-out 0.14s infinite alternate;
+}
+.disc-banner.is-playing .disc-eq i:nth-child(3) {
+  animation: disc-eq-bar 0.56s ease-in-out 0.28s infinite alternate;
+}
+@keyframes disc-eq-bar {
+  0% { height: 3px; opacity: 0.65; }
+  100% { height: 12px; opacity: 1; }
+}
+.disc-banner.is-active {
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--ux-line)) !important;
+}
+.disc-banner.is-playing .disc-cover {
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--primary) 30%, transparent), 0 0 0 2.5px color-mix(in srgb, var(--primary) 42%, transparent) !important;
+}
+.disc-banner.is-playing .disc-play {
+  animation: disc-play-pulse 2.2s ease-in-out infinite;
+}
+@keyframes disc-play-pulse {
+  0%, 100% { box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 34%, transparent); }
+  50% { box-shadow: 0 8px 24px color-mix(in srgb, var(--primary) 54%, transparent), 0 0 0 5px color-mix(in srgb, var(--primary) 16%, transparent); }
+}
+
+/* 发现页热歌榜/新歌榜当前播放行高亮与跳动指示 */
+.chart-row.playing {
+  background: var(--primary-light) !important;
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, transparent);
+}
+.chart-row.playing .cr-name {
+  color: var(--primary) !important;
+  font-weight: 700;
+}
+.chart-row.playing .cr-num {
+  position: relative;
+  color: transparent !important;
+}
+.chart-row.playing .cr-num::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 11px;
+  margin-left: -1.5px;
+  margin-top: -5.5px;
+  border-radius: 2px;
+  background: var(--primary);
+  box-shadow: -5px 2px 0 var(--primary), 5px -1px 0 var(--primary);
+  animation: ux-eq-idle 0.9s ease-in-out infinite alternate;
+}
+body.is-playing .chart-row.playing .cr-num::after {
+  animation: ux-eq-dance 0.65s ease-in-out infinite alternate;
+}

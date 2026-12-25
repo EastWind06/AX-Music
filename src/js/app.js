@@ -127,6 +127,68 @@ const App = (() => {
   }
 
   /* ---------- 各视图渲染 ---------- */
+  /** 当前发现页激活的大卡来源（'daily' | 'new' | ''） */
+  let activeDiscoverSource = '';
+  let discoverNewSongs = [];
+
+  /** 同步发现页大卡（潮趣日推/新歌大赏）与热歌/新歌榜单的实时播放状态 */
+  function syncDiscoverPlayingState() {
+    if (currentView !== 'discover') return;
+    const cur = Player.currentSong();
+    const audio = Player.getAudio();
+    const isPlaying = !!(cur && audio && !audio.paused);
+    const isLoading = !!(cur && $('#playBtn') && $('#playBtn').classList.contains('loading'));
+
+    const dailyList = (dailyDiscoverCache && dailyDiscoverCache.songs) || [];
+    const inDaily = !!(cur && dailyList.some(s => String(s.id) === String(cur.id)));
+    const inNew = !!(cur && discoverNewSongs.some(s => String(s.id) === String(cur.id)));
+
+    const PAUSE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>';
+    const PLAY_SVG = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>';
+
+    const updateBanner = (bannerId, btnId, statusId, coverId, isActive) => {
+      const banner = $(bannerId);
+      const btn = $(btnId);
+      const status = $(statusId);
+      if (!banner || !btn) return;
+      banner.classList.toggle('is-active', isActive);
+      banner.classList.toggle('is-playing', isActive && isPlaying);
+      btn.innerHTML = (isActive && isPlaying) ? PAUSE_SVG : PLAY_SVG;
+      btn.title = isActive ? (isPlaying ? '暂停播放' : '继续播放') : '播放全部';
+      if (status) {
+        const txt = status.querySelector('.disc-now-txt');
+        if (isActive && cur) {
+          const stateLabel = isLoading ? '加载中' : (isPlaying ? '正在播放' : '已暂停');
+          if (txt) txt.textContent = `${stateLabel} · ${cur.title}`;
+          status.classList.add('show');
+        } else {
+          status.classList.remove('show');
+        }
+      }
+      // 播放该推荐大卡时，封面实时同步为当前曲目封面
+      if (isActive && cur && cur.cover) {
+        const cov = $(coverId);
+        if (cov) {
+          const img = cov.querySelector('img');
+          if (!img || img.getAttribute('src') !== cur.cover) {
+            cov.innerHTML = `<img src="${esc(cur.cover)}">`;
+          }
+        }
+      }
+    };
+
+    const hotActive = !!(cur && (activeDiscoverSource === 'daily' ? inDaily : (activeDiscoverSource === '' && inDaily && !inNew)));
+    const newActive = !!(cur && (activeDiscoverSource === 'new' ? inNew : (activeDiscoverSource === '' && inNew && !inDaily)));
+    updateBanner('#discHotBanner', '#discHotPlay', '#discHotStatus', '#discHotCover', hotActive);
+    updateBanner('#discNewBanner', '#discNewPlay', '#discNewStatus', '#discNewCover', newActive);
+
+    // 同步发现页热歌榜 / 新歌榜的当前播放高亮
+    $$('.chart-row').forEach(row => {
+      const hit = !!(cur && row.dataset.songId && String(row.dataset.songId) === String(cur.id));
+      row.classList.toggle('playing', hit);
+    });
+  }
+
   async function renderDiscover() {
     currentView = 'discover';
     $$('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === 'discover'));
@@ -136,7 +198,13 @@ const App = (() => {
           <div class="disc-text">
             <h2>潮趣日推</h2>
             <p>「为你量身打造的专属歌单」</p>
-            <button class="disc-play" id="discHotPlay" title="播放全部"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></button>
+            <div class="disc-controls">
+              <button class="disc-play" id="discHotPlay" title="播放全部"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></button>
+              <div class="disc-now-pill" id="discHotStatus">
+                <span class="disc-eq"><i></i><i></i><i></i></span>
+                <span class="disc-now-txt"></span>
+              </div>
+            </div>
           </div>
           <div class="disc-cover" id="discHotCover"></div>
         </div>
@@ -144,7 +212,13 @@ const App = (() => {
           <div class="disc-text">
             <h2>新歌大赏</h2>
             <p>「新鲜出炉的华语与全球新曲」</p>
-            <button class="disc-play" id="discNewPlay" title="播放全部"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></button>
+            <div class="disc-controls">
+              <button class="disc-play" id="discNewPlay" title="播放全部"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></button>
+              <div class="disc-now-pill" id="discNewStatus">
+                <span class="disc-eq"><i></i><i></i><i></i></span>
+                <span class="disc-now-txt"></span>
+              </div>
+            </div>
           </div>
           <div class="disc-cover" id="discNewCover"></div>
         </div>
@@ -172,7 +246,7 @@ const App = (() => {
 
   function chartRowHTML(song, idx) {
     return `
-      <div class="chart-row" data-idx="${idx}">
+      <div class="chart-row" data-idx="${idx}" data-song-id="${esc(song.id)}">
         <span class="cr-num ${idx < 3 ? 'top' : ''}">${idx + 1}</span>
         <div class="cr-cover">${song.cover ? `<img src="${esc(song.cover)}" loading="lazy" decoding="async" onerror="this.style.display='none'">` : '<span>♪</span>'}</div>
         <div class="cr-info">
@@ -217,6 +291,7 @@ const App = (() => {
       if (charts.error) showToast('榜单加载失败，请检查网络');
 
       // Discover 大卡：潮趣日推（个性化每日推荐）/ 新歌大赏（新歌榜）
+      discoverNewSongs = nw.slice(0, 30);
       const dailySongs = await getDailyDiscoverSongs();
       const hotCoverEl = $('#discHotCover');
       if (hotCoverEl && dailySongs[0]) hotCoverEl.innerHTML = dailySongs[0].cover ? `<img src="${esc(dailySongs[0].cover)}">` : '';
@@ -225,13 +300,27 @@ const App = (() => {
       $('#discHotPlay').addEventListener('click', e => {
         e.stopPropagation();
         if (!dailySongs.length) return;
+        const cur = Player.currentSong();
+        if (activeDiscoverSource === 'daily' && cur && dailySongs.some(s => String(s.id) === String(cur.id))) {
+          Player.toggle();
+          syncDiscoverPlayingState();
+          return;
+        }
+        activeDiscoverSource = 'daily';
         Player.setAutoSkipNoSource(true);
-        Player.setQueue(dailySongs.slice(0, 30), 0); updatePlayerBar(); showToast('开始播放潮趣日推');
+        Player.setQueue(dailySongs.slice(0, 30), 0); updatePlayerBar(); syncDiscoverPlayingState(); showToast('开始播放潮趣日推');
       });
       $('#discNewPlay').addEventListener('click', e => {
         e.stopPropagation();
         if (!nw.length) return;
-        Player.setQueue(nw.slice(0, 30), 0); updatePlayerBar(); showToast('开始播放新歌大赏');
+        const cur = Player.currentSong();
+        if (activeDiscoverSource === 'new' && cur && discoverNewSongs.some(s => String(s.id) === String(cur.id))) {
+          Player.toggle();
+          syncDiscoverPlayingState();
+          return;
+        }
+        activeDiscoverSource = 'new';
+        Player.setQueue(nw.slice(0, 30), 0); updatePlayerBar(); syncDiscoverPlayingState(); showToast('开始播放新歌大赏');
       });
       // 大卡整体可点：进入歌单详情页
       $('#discHotBanner').addEventListener('click', () => {
@@ -355,9 +444,11 @@ const App = (() => {
           const idx = parseInt(row.dataset.idx);
           const isHot = row.closest('#chartHot');
           const list = isHot ? hot : nw;
+          activeDiscoverSource = '';
           openSongDetail(list[idx], list.slice(0, 30));
         });
       });
+      syncDiscoverPlayingState();
     } catch (e) {
       console.error(e);
       showToast('加载数据失败，请检查网络连接');
@@ -2622,10 +2713,12 @@ const App = (() => {
         ? '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>'
         : '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>';
       if (currentView === 'detail' && window.__syncDetailPlay) window.__syncDetailPlay();
+      syncDiscoverPlayingState();
     }
     if (info.playing === false) saveSessionNow(); // 暂停时立即记录（进度/切歌状态）
     if (info.loading !== undefined) {
       $('#playBtn').classList.toggle('loading', info.loading);
+      syncDiscoverPlayingState();
     }
     pushTrayState(); // 播放状态变化时同步托盘菜单（内部去重）
   }
@@ -2633,6 +2726,7 @@ const App = (() => {
   async function onSongChange(song) {
     saveSessionNow(); // 换歌立即记录新歌与队列
     updatePlayerBar();
+    syncDiscoverPlayingState();
     // 沉浸式漫游：同步更新封面、标题、背景
     if (currentView === 'immersive') {
       roamIndex = Player.getCurrentIndex();

@@ -35,6 +35,10 @@ const Player = (() => {
     prefetchTimer = setTimeout(() => {
       if (!queue[nextIdx] || queue[nextIdx] !== nextItem || nextItem.url || nextItem._prefetching) return;
       nextItem._prefetching = true;
+      // 同步预热下一首封面图片，切歌时封面零闪烁秒出
+      if (nextItem.song.cover) {
+        try { const preImg = new Image(); preImg.src = nextItem.song.cover; } catch (e) {}
+      }
       Promise.resolve(MusicAPI.getSongUrl(nextItem.song.id, nextItem.song))
         .then(u => { if (u && queue.includes(nextItem)) nextItem.url = u; })
         .catch(() => {})
