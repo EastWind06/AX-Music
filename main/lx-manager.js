@@ -14,6 +14,8 @@ const USER_SOURCES_DIR = path.join(app.getPath('userData'), 'melody-sources');
 let musicApi = null;
 let lxSource = null;
 let lxMeta = null;
+let _backupSources = new Map(); // 备用音源懒加载缓存（"dir:file" -> sandbox | null）
+let _backupFailStats = new Map(); // 备用音源熔断状态（"dir:file" -> { fails, cooldownUntil }）
 let _sourceReloadTimers = [];
 let _sourceFailCount = 0;
 let _onSourceReady = null;
@@ -121,6 +123,7 @@ function scheduleSourceReload() {
 
 function startLxSource() {
   const result = { ok: false, ready: false, meta: null, error: '' };
+  _backupSources.clear();
   try {
     ensureSourceDirs();
     const { loadSource } = require(path.join(ROOT_DIR, 'lx-sandbox'));
@@ -181,17 +184,120 @@ function getStatus() {
   };
 }
 
+/** 懒加载备用音源沙箱（仅在主音源取流失败时触发） */
+function getBackupSource(dirType, file) {
+  const key = `${dirType}:${file}`;
+  if (_backupSources.has(key)) return _backupSources.get(key);
+  try {
+    const { loadSource } = require(path.join(ROOT_DIR, 'lx-sandbox'));
+    const dir = dirType === 'user' ? USER_SOURCES_DIR : BUILTIN_SOURCES_DIR;
+    const scriptPath = path.join(dir, path.basename(file));
+    if (!fs.existsSync(scriptPath)) {
+      _backupSources.set(key, null);
+      return null;
+    }
+    const inst = loadSource(scriptPath, line => {
+      if (_isDev) console.log(`[LX-Backup:${file}]`, line);
+    });
+    _backupSources.set(key, inst);
+    return inst;
+  } catch (e) {
+    console.warn('[LXSource] 备用音源加载失败:', file, e.message);
+    _backupSources.set(key, null);
+    return null;
+  }
+}
+
+/** 等待异步初始化的备用音源就绪（最多等待 maxMs） */
+async function waitBackupReady(inst, maxMs = 1200) {
+  if (!inst) return false;
+  if (inst.ready()) return true;
+  const deadline = Date.now() + maxMs;
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 120));
+    if (inst.ready()) return true;
+  }
+  return inst.ready();
+}
+
+function normalizeAudioUrl(res) {
+  if (typeof res !== 'string') return '';
+  const u = res.trim();
+  if (u.startsWith('http://') || u.startsWith('https://')) return u;
+  if (u.startsWith('//')) return 'https:' + u;
+  return '';
+}
+
 async function callLx(action, source, info) {
   if (!lxSource) return { error: 'LX 音源未加载' };
   const t = Date.now();
+  let lastErr = '';
   try {
     const result = await lxSource.call(action, source, info);
-    console.log(`[perf] lx:call ${action}/${source} ${Date.now() - t}ms ok=${result ? 'y' : 'n'}`);
-    return { result };
+    if (action !== 'musicUrl') {
+      console.log(`[perf] lx:call ${action}/${source} ${Date.now() - t}ms ok=y`);
+      return { result };
+    }
+    const norm = normalizeAudioUrl(result);
+    console.log(`[perf] lx:call ${action}/${source} ${Date.now() - t}ms ok=${norm ? 'y' : 'n'}`);
+    if (norm) return { result: norm };
   } catch (err) {
+    lastErr = err.message;
     console.log(`[perf] lx:call ${action}/${source} ${Date.now() - t}ms err=${err.message}`);
-    return { error: err.message };
   }
+
+  // 主音源取播放链接失败时，并发竞速所有已导入的可用备用音源（带熔断防慢源拖累）
+  if (action === 'musicUrl') {
+    const now = Date.now();
+    const backups = listSources().filter(s => {
+      if (s.active) return false;
+      const st = _backupFailStats.get(`${s.dir}:${s.file}`);
+      return !st || now >= st.cooldownUntil;
+    });
+    if (backups.length) {
+      const winner = await new Promise(resolve => {
+        let settled = false;
+        let remaining = backups.length;
+        const finish = val => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve(val);
+          }
+        };
+        const timer = setTimeout(() => finish(null), 3500);
+        backups.forEach(async b => {
+          const bKey = `${b.dir}:${b.file}`;
+          try {
+            const inst = getBackupSource(b.dir, b.file);
+            const ready = await waitBackupReady(inst, 900);
+            if (!ready || settled) return;
+            const bt = Date.now();
+            const res = await inst.call(action, source, info);
+            const norm = normalizeAudioUrl(res);
+            if (norm) {
+              _backupFailStats.delete(bKey);
+              console.log(`[perf] lx:backup ${b.file} ${action}/${source} ${Date.now() - bt}ms ok=y`);
+              finish(norm);
+              return;
+            }
+          } catch (e) {
+            lastErr = e.message;
+            const prev = _backupFailStats.get(bKey) || { fails: 0, cooldownUntil: 0 };
+            prev.fails += 1;
+            if (prev.fails >= 3) prev.cooldownUntil = Date.now() + 3 * 60 * 1000;
+            _backupFailStats.set(bKey, prev);
+            console.log(`[perf] lx:backup ${b.file} ${action}/${source} err=${e.message}`);
+          } finally {
+            remaining--;
+            if (remaining <= 0) finish(null);
+          }
+        });
+      });
+      if (winner) return { result: winner };
+    }
+  }
+  return lastErr ? { error: lastErr } : { result: null };
 }
 
 function getLogs() {

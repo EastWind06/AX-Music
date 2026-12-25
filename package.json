@@ -1,15 +1,22 @@
 {
   "name": "melody-music",
-  "version": "2.0.35",
+  "version": "2.1.2",
   "description": "AX Music - 多平台桌面音乐播放器，支持个性化推荐",
   "main": "main.js",
   "author": "by 东风敬我桂花酒",
   "license": "Apache-2.0",
   "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "build": "electron-builder --config electron-builder.json",
     "selfcheck": "node scripts/selfcheck.js",
     "e2e": "node scripts/e2e.js"
   },
   "dependencies": {
     "NeteaseCloudMusicApi": "^4.34.1"
+  },
+  "devDependencies": {
+    "electron": "^32.3.3",
+    "electron-builder": "^26.18.0"
   }
 }

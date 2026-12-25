@@ -87,7 +87,7 @@ function lxRequest(url, opts = {}, callback) {
   }
   if (body) headers['Content-Length'] = Buffer.byteLength(body);
 
-  const timeout = opts.timeout || 6000;
+  const timeout = opts.timeout || 8000;
   const proxy = getProxy();
 
   function finish(err, res, chunks) {

@@ -6,7 +6,7 @@ const App = (() => {
   const {
     $, $$, DEFAULT_THEME, THEMES, applyTheme, showToast, updateModeIcon,
     esc, fmtPlayCount, paintRange, applyCoverTint, defaultTintFor,
-    skeletonSongs, emptyStateHtml
+    skeletonSongs, skeletonCards, emptyStateHtml, initSidebarUX
   } = window.UIUtils;
   const { FX_MODES, applyWeatherFx, setWeatherFx } = window.AmbientFX;
   const content = $('#content');
@@ -86,7 +86,7 @@ const App = (() => {
           BatchBar.selectRows(pairs);
           return;
         }
-        if (e.ctrlKey || e.metaKey) {
+        if (e.ctrlKey || e.metaKey || (BatchBar.isBatchMode && BatchBar.isBatchMode() && !e.target.closest('[data-act]'))) {
           e.preventDefault();
           e.stopPropagation();
           batchAnchorIdx = parseInt(row.dataset.idx);
@@ -143,14 +143,14 @@ const App = (() => {
         <div class="disc-banner purple clickable" id="discNewBanner" title="查看新歌大赏全部歌曲">
           <div class="disc-text">
             <h2>新歌大赏</h2>
-            <p>「为你量身打造的专属歌单」</p>
+            <p>「新鲜出炉的华语与全球新曲」</p>
             <button class="disc-play" id="discNewPlay" title="播放全部"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></button>
           </div>
           <div class="disc-cover" id="discNewCover"></div>
         </div>
       </div>
       <div class="section-heading"><h2>宝藏歌单库</h2><span class="heading-sub">网友真实合集 · 持续更新</span><button class="icon-btn" id="treasureMore" title="换一批"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 8 8h-2a6 6 0 1 1-1.76-4.24L13 11h7V4l-2.35 2.35z"/></svg></button></div>
-      <div class="treasure-grid" id="treasureGrid"><div class="loading-small">加载中...</div></div>
+      <div class="treasure-grid" id="treasureGrid">${skeletonCards(6)}</div>
       <div class="chart-columns">
         <div class="chart-col">
           <div class="chart-head"><h2>热歌榜 <button class="icon-btn chart-play" id="chartHotPlay" title="播放全部"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></button></h2><span class="chart-time" id="chartHotTime"></span></div>
@@ -225,6 +225,7 @@ const App = (() => {
       $('#discHotPlay').addEventListener('click', e => {
         e.stopPropagation();
         if (!dailySongs.length) return;
+        Player.setAutoSkipNoSource(true);
         Player.setQueue(dailySongs.slice(0, 30), 0); updatePlayerBar(); showToast('开始播放潮趣日推');
       });
       $('#discNewPlay').addEventListener('click', e => {
@@ -247,7 +248,7 @@ const App = (() => {
         openPlaylistView({
           name: '新歌大赏',
           cover: nw[0] && nw[0].cover,
-          sub: '为你量身打造的专属歌单 · 每日更新' + (charts.updateTime ? ' · 更新于 ' + charts.updateTime : ''),
+          sub: '新鲜出炉的华语与全球新曲 · 每日更新' + (charts.updateTime ? ' · 更新于 ' + charts.updateTime : ''),
           songs: nw.slice(0, 30)
         });
       });
@@ -311,7 +312,7 @@ const App = (() => {
         if (!grid) return;
         // 有缓存直接渲染，不重新请求（重进软件看到的仍是同一批）
         if (treasureCache && treasureCache.pls.length) { renderTreasureCards(treasureCache.pls); return; }
-        grid.innerHTML = '<div class="loading-small">加载中...</div>';
+        grid.innerHTML = skeletonCards(6);
         const pls = await fetchTreasure();
         if (pls.length) {
           treasureCache = { offset: treasureOffset, pls };
@@ -326,7 +327,7 @@ const App = (() => {
       if (tmore) tmore.addEventListener('click', async () => {
         // 手动刷新：换一批 = 跳到新的随机页重新抓取并更新缓存
         const grid = $('#treasureGrid');
-        if (grid) grid.innerHTML = '<div class="loading-small">正在换一批...</div>';
+        if (grid) grid.innerHTML = skeletonCards(6);
         treasureOffset = randTreasureOffset(treasureOffset);
         const pls = await fetchTreasure();
         if (pls.length) {
@@ -777,39 +778,73 @@ const App = (() => {
       </div>
       <div class="section-heading">
         <h2>为你推荐</h2>
-        <div style="display:flex;gap:10px;align-items:center">
-          <span style="font-size:12px;color:var(--text-sub)">探索度</span>
-          <input type="range" id="exploreSlider" min="0" max="60" value="10" style="width:90px">
+        <div class="reco-toolbar">
+          <span class="reco-explore-label">探索度 <b id="exploreVal">10%</b></span>
+          <input type="range" id="exploreSlider" min="0" max="60" value="10" style="width:96px">
+          ${BatchBar.toggleBtnHtml()}
           <button class="hero-btn" id="regenBtn" style="padding:7px 15px;font-size:12px">↻ 换一批</button>
         </div>
       </div>
-      <div id="recoList"><div class="loading-small">正在分析你的喜好并生成推荐...</div></div>
+      <div id="recoList">${skeletonSongs(6)}</div>
     `;
 
-    $('#regenBtn').addEventListener('click', () => generateRecommendations());
-    $('#exploreSlider').addEventListener('change', () => generateRecommendations());
+    const expSlider = $('#exploreSlider');
+    const expVal = $('#exploreVal');
+    paintRange(expSlider);
+    expSlider.addEventListener('input', () => {
+      paintRange(expSlider);
+      if (expVal) expVal.textContent = expSlider.value + '%';
+    });
+    $('#regenBtn').addEventListener('click', () => generateRecommendations(true));
+    expSlider.addEventListener('change', () => generateRecommendations(false));
     $('#startRoamBtn').addEventListener('click', () => startRoaming());
 
-    await generateRecommendations();
+    await generateRecommendations(false);
   }
 
-  async function generateRecommendations() {
+  /** 会话内已展示/已推过的推荐歌曲（换一批时优先排除，避免反复推同一批） */
+  const sessionRecoShown = new Set();
+  /** 会话内已确认暂无音源/错版的歌曲（推荐时自动剔除） */
+  const unplayableSongIds = new Set();
+  function markSongUnplayable(song) {
+    if (!song) return;
+    if (song.id != null) unplayableSongIds.add(String(song.id));
+    if (song.songId != null) unplayableSongIds.add(String(song.songId));
+  }
+  function isLowQualityRecoSong(s) {
+    if (!s || !s.title) return true;
+    return /伴奏|instrumental|dj版|dj混音|串烧|喊麦|铃声|试听|片段|demo|翻唱|cover|1\.1x|0\.8x|降调|升调|加速版|变速版/i.test(
+      String(s.title) + ' ' + String(s.album || '')
+    );
+  }
+
+  async function generateRecommendations(forceFresh = false) {
     const listEl = $('#recoList');
     if (!listEl) return;
-    listEl.innerHTML = '<div class="loading-small">正在分析你的喜好并生成推荐...</div>';
+    listEl.innerHTML = skeletonSongs(6);
 
     try {
-      // 候选池：真实热歌榜 + 新歌榜 + 经典金曲搜索（全部是知名歌曲，无演示假歌）
-      const pool = dedupeSongs((await ensureCandidatePool()).concat(Store.getFavorites()));
+      // 候选池：热歌榜 + 多平台动态扩充池 + 收藏，过滤伴奏/DJ/已知无音源
+      const rawPool = dedupeSongs((await ensureCandidatePool(forceFresh)).concat(Store.getFavorites()))
+        .filter(s => !isLowQualityRecoSong(s) && !unplayableSongIds.has(String(s.id)) && !unplayableSongIds.has(String(s.songId || '')));
       const exploreRate = parseInt($('#exploreSlider') ? $('#exploreSlider').value : 10) / 100;
       const events = Store.getEvents();
       const favorites = Store.getFavorites();
 
-      const songs = Recommender.recommend(pool, events, favorites, 40, exploreRate, Store.getDislikes());
+      // 换一批时排除已展示过的歌曲；如果池子快消耗完则清零已展示记录重新轮换
+      const exclude = new Set(unplayableSongIds);
+      if (forceFresh) sessionRecoShown.forEach(id => exclude.add(id));
+      let songs = Recommender.recommend(rawPool, events, favorites, 40, forceFresh ? Math.max(exploreRate, 0.25) : exploreRate, Store.getDislikes(), exclude);
+      if (forceFresh && songs.length < 15 && sessionRecoShown.size > 0) {
+        sessionRecoShown.clear();
+        songs = Recommender.recommend(rawPool, events, favorites, 40, Math.max(exploreRate, 0.25), Store.getDislikes(), unplayableSongIds);
+      }
       if (!songs.length) {
         listEl.innerHTML = '<div class="empty-state"><h3>暂时没有可推荐的歌曲</h3><p>请检查音源连接后重试</p></div>';
         return;
       }
+      songs.forEach(s => sessionRecoShown.add(String(s.id)));
+      if (sessionRecoShown.size > 400) sessionRecoShown.clear();
 
       listEl.innerHTML = `
         <div class="song-list">
@@ -818,11 +853,12 @@ const App = (() => {
         </div>`;
       bindSongRows(songs);
 
-      // 双击推荐歌曲时，把整个推荐列表设为播放队列（类似 QQ 音乐私人漫游）
+      // 双击推荐歌曲时，开启推荐队列自动跳无音源模式并记录事件
       $$('.song-row', listEl).forEach(row => {
         row.addEventListener('dblclick', () => {
+          Player.setAutoSkipNoSource(true);
           Store.recordEvent('search', null, { query: 'recommend-play' });
-        }, { once: true });
+        });
       });
     } catch (e) {
       console.error(e);
@@ -833,70 +869,133 @@ const App = (() => {
   /* ---------- 沉浸式推荐播放（私人漫游） ---------- */
   let roamSongs = [];
   let roamIndex = 0;
-  let extraPool = []; // 经典金曲补充池（缓存）
-  let profilePool = []; // 画像关键词候选池（按常听歌手/标签搜索，缓存）
-  let profilePoolFetched = false;
+  let extraPool = []; // 多平台经典/风格补充池（动态增长）
+  let profilePool = []; // 画像关键词候选池（动态增长）
+  let poolBatchCursor = 0;
+  let profileArtistCursor = 0;
 
-  /** 推荐候选池：热歌榜 + 经典金曲搜索，全是真实知名歌曲（新歌榜仅用于发现页展示，避免小众新歌混入推荐） */
-  async function ensureCandidatePool() {
-    if (candidatePool.length < 100) {
+  const DISCOVERY_SEEDS = [
+    ['周杰伦', 'tx'], ['林俊杰', 'tx'], ['陈奕迅', 'tx'], ['邓紫棋', 'tx'],
+    ['华语经典', 'tx'], ['粤语金曲', 'kg'], ['民谣精选', 'wy'], ['治愈系情歌', 'tx'],
+    ['薛之谦', 'wy'], ['毛不易', 'wy'], ['五月天', 'tx'], ['孙燕姿', 'tx'],
+    ['深夜听歌', 'wy'], ['欧美流行', 'tx'], ['温柔女声', 'kg'], ['轻快节奏', 'tx'],
+    ['许嵩', 'wy'], ['陶喆', 'tx'], ['王菲', 'tx'], ['张学友', 'kg']
+  ];
+
+  /** 推荐候选池：热歌榜 + 多平台(QQ/酷狗/网易)动态轮换扩充 + 画像歌手轮换，避免永远在固定百首歌里打转 */
+  async function ensureCandidatePool(forceExpand = false) {
+    if (candidatePool.length < 60) {
       const charts = await MusicAPI.getCharts().catch(() => ({ hot: [], new: [] }));
-      candidatePool = dedupeSongs(candidatePool.concat((charts.hot || []).slice(0, 60)));
+      candidatePool = dedupeSongs(candidatePool.concat((charts.hot || []).slice(0, 80)));
     }
-    if (extraPool.length < 30) {
-      try { extraPool = dedupeSongs(extraPool.concat(await MusicAPI.search('怀旧金曲', 12, 1, 'wy'))); } catch (e) { /* 忽略 */ }
-      try { extraPool = dedupeSongs(extraPool.concat(await MusicAPI.search('经典老歌', 12, 1, 'wy'))); } catch (e) { /* 忽略 */ }
-      try { extraPool = dedupeSongs(extraPool.concat(await MusicAPI.search('流行老歌', 12, 1, 'wy'))); } catch (e) { /* 忽略 */ }
-      try { extraPool = dedupeSongs(extraPool.concat(await MusicAPI.search('热门金曲', 12, 1, 'wy'))); } catch (e) { /* 忽略 */ }
+
+    // 首次加载或强制扩充时，拉取 2 组轮换种子（并发，混合 tx/kg/wy 提高音源可用率）
+    if (extraPool.length < 40 || forceExpand) {
+      const picks = [];
+      for (let i = 0; i < 2; i++) {
+        picks.push(DISCOVERY_SEEDS[poolBatchCursor % DISCOVERY_SEEDS.length]);
+        poolBatchCursor++;
+      }
+      const fetched = await Promise.all(picks.map(([kw, pf]) =>
+        MusicAPI.search(kw, 18, 1, pf).catch(() => [])
+      ));
+      fetched.forEach(list => {
+        const clean = (list || []).filter(s => !isLowQualityRecoSong(s));
+        extraPool = dedupeSongs(extraPool.concat(clean));
+      });
     }
-    // 画像关键词：按听得最多的歌手 / 标签搜一批歌，让候选池真正贴合口味
-    if (!profilePoolFetched) {
-      profilePoolFetched = true;
+
+    // 画像关键词：每次扩充按常听歌手/收藏歌手轮换抓取新歌（多平台混合）
+    if (!profilePool.length || forceExpand) {
       try {
         Recommender.buildProfile(Store.getEvents(), Store.getFavorites(), Store.getDislikes());
         const p = Recommender.getProfileSummary();
-        const kws = p.topArtists.slice(0, 3).map(a => a.artist).concat(p.topTags.slice(0, 2).map(t => t.tag));
-        for (const kw of kws) {
-          if (!kw) continue;
-          try { profilePool = dedupeSongs(profilePool.concat(await MusicAPI.search(kw, 15, 1, 'wy'))); } catch (e) { /* 忽略 */ }
+        const favArtists = Store.getFavorites().map(f => (f.artist || '').split(/[、&/]/)[0].trim()).filter(Boolean);
+        const allKws = [...new Set([
+          ...p.topArtists.slice(0, 8).map(a => a.artist),
+          ...favArtists.slice(0, 6),
+          ...p.topTags.slice(0, 3).map(t => t.tag)
+        ])].filter(Boolean);
+        if (allKws.length) {
+          const batchKws = [];
+          const count = profilePool.length ? 2 : 3;
+          for (let i = 0; i < Math.min(count, allKws.length); i++) {
+            batchKws.push(allKws[profileArtistCursor % allKws.length]);
+            profileArtistCursor++;
+          }
+          const platforms = ['tx', 'kg', 'wy'];
+          const resList = await Promise.all(batchKws.map((kw, idx) =>
+            MusicAPI.search(kw, 16, 1, platforms[(profileArtistCursor + idx) % platforms.length]).catch(() => [])
+          ));
+          resList.forEach(list => {
+            const clean = (list || []).filter(s => !isLowQualityRecoSong(s));
+            profilePool = dedupeSongs(profilePool.concat(clean));
+          });
         }
       } catch (e) { /* 忽略 */ }
     }
     return candidatePool.concat(extraPool, profilePool);
   }
 
-  async function buildRoamQueue() {
+  async function buildRoamQueue(forceExpand = false) {
     const favorites = Store.getFavorites();
-    const pool = dedupeSongs((await ensureCandidatePool()).concat(favorites));
-    const exploreRate = parseInt($('#exploreSlider') ? $('#exploreSlider').value : 10) / 100;
-    return Recommender.recommend(pool, Store.getEvents(), favorites, 30, exploreRate, Store.getDislikes());
+    const pool = dedupeSongs((await ensureCandidatePool(forceExpand)).concat(favorites))
+      .filter(s => !isLowQualityRecoSong(s) && !unplayableSongIds.has(String(s.id)) && !unplayableSongIds.has(String(s.songId || '')));
+    const exploreRate = parseInt($('#exploreSlider') ? $('#exploreSlider').value : 15) / 100;
+    const exclude = new Set(unplayableSongIds);
+    sessionRecoShown.forEach(id => exclude.add(id));
+    let songs = Recommender.recommend(pool, Store.getEvents(), favorites, 30, Math.max(exploreRate, 0.2), Store.getDislikes(), exclude);
+    if (songs.length < 15) {
+      sessionRecoShown.clear();
+      songs = Recommender.recommend(pool, Store.getEvents(), favorites, 30, Math.max(exploreRate, 0.2), Store.getDislikes(), unplayableSongIds);
+    }
+    songs.forEach(s => sessionRecoShown.add(String(s.id)));
+    return songs;
   }
 
-  /** QQ 音乐式自动续播：队列快放完时，按画像 + 当前队列歌手推荐新歌追加（去重） */
+  /** QQ 音乐式自动续播：队列快放完时，动态扩充候选池并排除当前队列/不可播歌曲，持续追加新歌并同步漫游列表 */
   async function extendQueueWithReco(currentSongs) {
     try {
-      const exclude = new Set((currentSongs || []).map(s => String(s.id)));
-      const pool = dedupeSongs(await ensureCandidatePool());
-      const batch = Recommender.recommend(pool, Store.getEvents(), Store.getFavorites(), 20, 0.2, Store.getDislikes())
-        .filter(s => !exclude.has(String(s.id)));
+      const exclude = new Set(unplayableSongIds);
+      (currentSongs || []).forEach(s => {
+        if (s && s.id != null) exclude.add(String(s.id));
+        if (s && s.songId != null) exclude.add(String(s.songId));
+      });
+      // 每次续播主动扩充一次新候选，保证列表持续更新不枯竭
+      const pool = dedupeSongs(await ensureCandidatePool(true))
+        .filter(s => !isLowQualityRecoSong(s) && !unplayableSongIds.has(String(s.id)) && !unplayableSongIds.has(String(s.songId || '')));
+      const batch = Recommender.recommend(pool, Store.getEvents(), Store.getFavorites(), 20, 0.28, Store.getDislikes(), exclude)
+        .filter(s => !exclude.has(String(s.id)) && !exclude.has(String(s.songId || '')));
       const fresh = [];
       for (const s of batch) {
         if (exclude.has(String(s.id))) continue;
-        fresh.push(s); exclude.add(String(s.id));
+        fresh.push(s);
+        exclude.add(String(s.id));
+        sessionRecoShown.add(String(s.id));
         if (fresh.length >= 15) break;
       }
-      if (fresh.length) Player.addToQueue(fresh);
+      if (fresh.length) {
+        Player.addToQueue(fresh);
+        if (currentView === 'immersive' || roamSongs.length) {
+          roamSongs = Player.getQueue().map(q => q.song);
+          const counter = $('#immCounter');
+          if (counter && currentView === 'immersive') {
+            counter.textContent = `${roamIndex + 1} / ${roamSongs.length} · 私人漫游`;
+          }
+        }
+      }
     } catch (e) { /* 续播失败静默：队列剩余歌曲照常循环 */ }
   }
 
   async function startRoaming() {
     showToast('正在生成私人漫游队列...');
-    let songs = await buildRoamQueue();
+    let songs = await buildRoamQueue(true);
     if (!songs.length) { showToast('暂无可推荐歌曲'); return; }
 
     roamSongs = songs;
     roamIndex = 0;
     enterImmersive();
+    Player.setAutoSkipNoSource(true);
     Player.setMode('loop');
     Player.setQueue(songs, 0);
     renderImmersive();
@@ -916,9 +1015,10 @@ const App = (() => {
     `;
     $('#immBack').addEventListener('click', () => { exitImmersive(); renderRecommend(); });
     $('#immRefresh').addEventListener('click', async () => {
-      const songs = await buildRoamQueue();
+      const songs = await buildRoamQueue(true);
       if (songs.length) {
         roamSongs = songs; roamIndex = 0;
+        Player.setAutoSkipNoSource(true);
         Player.setQueue(songs, 0);
         renderImmersive();
         showToast('已换一批推荐');
@@ -944,9 +1044,9 @@ const App = (() => {
     wrap.innerHTML = `
       <img class="imm-cover" src="${esc(song.cover)}" alt="封面">
       <div class="imm-info">
-        <div class="imm-small-title">${esc(song.title)}</div>
-        <div class="imm-small-artist">${esc(song.artist)}</div>
-        <div class="imm-big-title">${esc(song.title)} - ${esc(song.artist)}</div>
+        <div class="imm-kicker">✦ 私人漫游 · 个性化电台</div>
+        <div class="imm-big-title">${esc(song.title)}</div>
+        <div class="imm-small-artist">${esc(song.artist)}${song.album ? ' · ' + esc(song.album) : ''}</div>
         ${lyricist ? `<div class="imm-meta-row"><span class="imm-label">词：</span>${esc(lyricist)}</div>` : ''}
         ${composer ? `<div class="imm-meta-row dim"><span class="imm-label">曲：</span>${esc(composer)}</div>` : ''}
         ${song.recoReason ? `<div class="imm-reason">✦ ${esc(song.recoReason)} · 为你推荐</div>` : ''}
@@ -973,14 +1073,19 @@ const App = (() => {
     $$('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === 'favorite'));
     const favorites = Store.getFavorites();
     if (!favorites.length) {
-      content.innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" width="56" height="56"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg><h3>还没有喜欢的歌曲</h3><p>点击歌曲列表中的 ♡ 收藏你喜欢的音乐</p></div>';
+      content.innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" width="56" height="56"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg><h3>还没有喜欢的歌曲</h3><p>点击歌曲列表中的 ♡ 收藏你喜欢的音乐</p><button class="hero-btn empty-cta" id="favEmptyGo">去发现页逛逛</button></div>';
+      const go = $('#favEmptyGo');
+      if (go) go.addEventListener('click', () => renderDiscover());
       return;
     }
     content.innerHTML = `
       <div class="page-header">
         <h1>我喜欢的音乐</h1>
         <p>共 ${favorites.length} 首 · 这些歌曲会显著提升推荐准确度</p>
-        <button class="hero-btn" id="playFavs" style="margin-top:14px">▶ 播放全部</button>
+        <div class="header-action-row">
+          <button class="hero-btn" id="playFavs">▶ 播放全部</button>
+          ${BatchBar.toggleBtnHtml()}
+        </div>
       </div>
       <div class="song-list">
         <div class="list-header"><span>#</span><span>歌曲</span><span>歌手</span><span>专辑</span><span>时长</span><span></span></div>
@@ -1143,14 +1248,11 @@ const App = (() => {
             ? `<img src="${esc(coverSong.cover)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
             : '<span>♪</span>'}
             <div class="my-pl-count">${songs.length} 首</div>
+            <button class="pl-corner-del" data-act="del" title="删除歌单"><svg viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
+            <button class="pl-hover-play" data-act="play" title="播放歌单"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></button>
           </div>
           <div class="my-pl-name" data-act="open" title="${esc(pl.name)}">${esc(pl.name)}</div>
           <div class="my-pl-meta">${d.getMonth() + 1}月${d.getDate()}日创建</div>
-          <div class="my-pl-actions">
-            <button class="mini-btn" data-act="open" title="查看/添加歌曲">＋ 加歌</button>
-            <button class="mini-btn" data-act="play" title="播放歌单">▶ 播放</button>
-            <button class="mini-btn del" data-act="del" title="删除歌单">删除</button>
-          </div>
         </div>`;
       }).join('')}</div>` : '<div class="empty-state"><h3>还没有歌单</h3><p>先新建一个空歌单，再在歌曲列表里点「加入歌单」逐首收藏</p></div>'}`;
 
@@ -1175,9 +1277,11 @@ const App = (() => {
           const t = e.target.closest('[data-act="del"]');
           if (t.dataset.confirm === '1') { Store.deletePlaylist(pl.id); showToast('已删除歌单'); renderMyPlaylists(); }
           else {
+            const origHtml = t.innerHTML;
             t.dataset.confirm = '1';
-            t.textContent = '确认删除?';
-            setTimeout(() => { if (t.isConnected) { t.dataset.confirm = ''; t.textContent = '删除'; } }, 3000);
+            t.classList.add('confirm');
+            t.textContent = '确认?';
+            setTimeout(() => { if (t.isConnected) { t.dataset.confirm = ''; t.classList.remove('confirm'); t.innerHTML = origHtml; } }, 3000);
           }
           return;
         }
@@ -1275,7 +1379,9 @@ const App = (() => {
     }));
 
     if (!recents.length) {
-      content.innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" width="56" height="56"><path fill="currentColor" d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L8.9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg><h3>还没有播放记录</h3><p>播放的歌曲会出现在这里</p></div>';
+      content.innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" width="56" height="56"><path fill="currentColor" d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L8.9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg><h3>还没有播放记录</h3><p>播放的歌曲会出现在这里</p><button class="hero-btn empty-cta" id="recentEmptyGo">去发现页逛逛</button></div>';
+      const go = $('#recentEmptyGo');
+      if (go) go.addEventListener('click', () => renderDiscover());
       return;
     }
 
@@ -1294,7 +1400,10 @@ const App = (() => {
       <div class="page-header">
         <h1>最近播放</h1>
         <p>共 ${recents.length} 首 · 按最近播放时间排序</p>
-        <button class="hero-btn" id="playRecents" style="margin-top:14px">▶ 播放全部</button>
+        <div class="header-action-row">
+          <button class="hero-btn" id="playRecents">▶ 播放全部</button>
+          ${BatchBar.toggleBtnHtml()}
+        </div>
       </div>
       <div class="song-list">
         <div class="list-header"><span>#</span><span>歌曲</span><span>歌手</span><span>专辑</span><span>最近播放</span><span></span></div>
@@ -1469,7 +1578,7 @@ const App = (() => {
 
       <div class="profile-card">
         <h3>🎨 主题外观</h3>
-        <p style="color:var(--text-sub);font-size:12px;margin-bottom:14px">选择喜欢的配色，立即生效并记住选择</p>
+        <p class="settings-desc">选择喜欢的配色，立即生效并记住选择</p>
         <div class="theme-grid">
           ${THEMES.map(t => `<div class="theme-card" data-theme-id="${t.id}" title="${t.desc}">
             <span class="theme-swatch" style="background:${t.color}"></span>
@@ -1480,7 +1589,7 @@ const App = (() => {
 
       <div class="profile-card">
         <h3>✨ 动态效果</h3>
-        <p style="color:var(--text-sub);font-size:12px;margin-bottom:14px">画面里会有雨滴 / 雪花 / 樱花 / 落叶自然飘落，落到下方播放栏的上边缘并溅起、弹起、翻滚；低配电脑会自动减少粒子数量保持流畅</p>
+        <p class="settings-desc">支持高清高分屏渲染与最小化自动节能暂停：细雨、飘雪、樱花、落叶与萤火自然飘舞，在播放栏上缘产生溅水、积雪、停歇交互；低配电脑自动降级保持流畅</p>
         <div class="fx-grid">
           ${FX_MODES.map(f => `<div class="fx-card${f.id === AmbientFX.getMode() ? ' active' : ''}" data-fx="${f.id}" title="${f.desc}">
             <span class="fx-icon">${f.icon}</span>
@@ -1491,44 +1600,45 @@ const App = (() => {
 
       <div class="profile-card">
         <h3>🎵 音源列表</h3>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-          <span style="color:var(--text-sub);font-size:12px">点击「使用」切换音源，立即生效并记住选择</span>
-          <button class="hero-btn" id="importSourceBtn" style="padding:7px 16px;font-size:12px">📁 导入音源脚本</button>
+        <div class="settings-row-between">
+          <span class="settings-sub">点击「使用」切换音源，立即生效并记住选择</span>
+          <button class="hero-btn btn-compact" id="importSourceBtn">📁 导入音源脚本</button>
         </div>
         <div id="sourceList" class="source-list"><div class="loading-small">加载中...</div></div>
       </div>
 
       <div class="profile-card">
         <h3>📦 当前音源状态</h3>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 24px;font-size:13px">
-          <div><span style="color:var(--text-sub)">名称：</span><b id="srcStatusName">${esc(meta.name || '未加载')}</b></div>
-          <div><span style="color:var(--text-sub)">版本：</span><b id="srcStatusVersion">${esc(meta.version || '-')}</b></div>
-          <div><span style="color:var(--text-sub)">作者：</span><b id="srcStatusAuthor">${esc(meta.author || '-')}</b></div>
-          <div><span style="color:var(--text-sub)">状态：</span><b id="srcStatusReady" style="color:${status.ready ? '#34c759' : '#ff3b30'}">${status.ready ? '✓ 已就绪' : '✗ 未就绪'}</b></div>
+        <div class="src-status-grid">
+          <div><span class="settings-sub">名称：</span><b id="srcStatusName">${esc(meta.name || '未加载')}</b></div>
+          <div><span class="settings-sub">版本：</span><b id="srcStatusVersion">${esc(meta.version || '-')}</b></div>
+          <div><span class="settings-sub">作者：</span><b id="srcStatusAuthor">${esc(meta.author || '-')}</b></div>
+          <div><span class="settings-sub">状态：</span><b id="srcStatusReady" class="${status.ready ? 'status-ok' : 'status-err'}">${status.ready ? '✓ 已就绪' : '✗ 未就绪'}</b></div>
         </div>
-        <div id="srcStatusDesc" style="margin-top:12px;font-size:12px;color:var(--text-sub)">${esc(meta.desc || '')}</div>
+        <div id="srcStatusDesc" class="src-status-desc">${esc(meta.desc || '')}</div>
       </div>
 
-      <div class="profile-card">
-        <h3>🧪 播放链接测试</h3>
-        <p style="color:var(--text-sub);font-size:12px;margin-bottom:14px">输入歌曲信息，测试音源能否解析出播放链接（歌名有助于妖狐等 API 匹配）</p>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
-          <select id="testPlatform" style="padding:8px 12px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text)">
-            ${platforms.map(p => `<option value="${p[0]}">${p[1]}</option>`).join('')}
-          </select>
-          <input type="text" id="testSongId" placeholder="歌曲 ID，如 186661" value="186661"
-            style="padding:8px 12px;border:1px solid var(--border);border-radius:6px;width:170px;background:var(--panel);color:var(--text)">
-          <input type="text" id="testSongName" placeholder="歌名（可选）" value="稻香"
-            style="padding:8px 12px;border:1px solid var(--border);border-radius:6px;width:150px;background:var(--panel);color:var(--text)">
-          <select id="testQuality" style="padding:8px 12px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text)">
-            <option value="128k">128k</option><option value="320k">320k</option><option value="flac">FLAC</option><option value="master">母带</option>
-          </select>
-          <button class="hero-btn" id="runTest" style="padding:8px 18px;font-size:12px">开始测试</button>
+      <details class="profile-card settings-fold">
+        <summary class="settings-fold-sum">
+          <span>🧪 开发者与音源调试工具（播放链接测试）</span>
+          <span class="fold-arrow">展开 ▾</span>
+        </summary>
+        <div class="settings-fold-body">
+          <p class="settings-desc">输入歌曲信息，测试音源能否解析出播放链接（歌名有助于妖狐等 API 匹配）</p>
+          <div class="test-bar">
+            <select id="testPlatform" class="settings-input">
+              ${platforms.map(p => `<option value="${p[0]}">${p[1]}</option>`).join('')}
+            </select>
+            <input type="text" id="testSongId" class="settings-input w-id" placeholder="歌曲 ID，如 186661" value="186661">
+            <input type="text" id="testSongName" class="settings-input w-name" placeholder="歌名（可选）" value="稻香">
+            <select id="testQuality" class="settings-input">
+              <option value="128k">128k</option><option value="320k">320k</option><option value="flac">FLAC</option><option value="master">母带</option>
+            </select>
+            <button class="hero-btn btn-compact" id="runTest">开始测试</button>
+          </div>
+          <div id="testResult" class="test-result">点击"开始测试"运行...</div>
         </div>
-        <div id="testResult" style="background:var(--bg);border-radius:8px;padding:14px;font-size:12px;min-height:60px;font-family:monospace;white-space:pre-wrap;word-break:break-all">
-          点击"开始测试"运行...
-        </div>
-      </div>
+      </details>
 
       <div class="profile-card">
         <h3>ℹ️ 关于软件</h3>
@@ -1542,7 +1652,7 @@ const App = (() => {
         <div class="about-row"><span class="about-label">搜索模块</span><b>洛雪 renderer.js 内置搜索 1:1 移植（小蜗/小枸/小秋/小芸/小蜜/聚合大会）</b></div>
         <div class="about-row"><span class="about-label">推荐引擎</span><b>画像 + 时间衰减 + 内容相似度 + ε-greedy 探索 + MMR 多样性</b></div>
         <div class="about-row"><span class="about-label">功能特性</span><b>沉浸式歌词漫游 · 封面取色背景 · 多音源切换 · 智能推荐播放</b></div>
-        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);color:var(--text-sub);font-size:11px">
+        <div class="about-disclaimer">
           本软件仅供学习交流使用，音乐版权归各平台及版权方所有，请支持正版音乐。
         </div>
       </div>
@@ -1933,11 +2043,15 @@ const App = (() => {
       bindSongRows(list);
     };
 
-    const filterHtml = platforms.length > 1 ? `
+    const filterHtml = `
       <div class="search-platform-pills">
-        <button class="sp-pill active" data-sp="all">全部 <span>${songs.length}</span></button>
-        ${platforms.map(p => `<button class="sp-pill" data-sp="${p}">${SRC_NAMES[p] || p} <span>${counts[p]}</span></button>`).join('')}
-      </div>` : '';
+        ${platforms.length > 1 ? `
+          <button class="sp-pill active" data-sp="all">全部 <span>${songs.length}</span></button>
+          ${platforms.map(p => `<button class="sp-pill" data-sp="${p}">${SRC_NAMES[p] || p} <span>${counts[p]}</span></button>`).join('')}
+        ` : `<span class="search-count-tip">共找到 ${songs.length} 首单曲</span>`}
+        <span class="sp-spacer"></span>
+        ${BatchBar.toggleBtnHtml()}
+      </div>`;
 
     resultBox.innerHTML = `${filterHtml}<div class="lx-song-list"></div>`;
     renderRows(songs);
@@ -2102,15 +2216,37 @@ const App = (() => {
       else if (detailFromView === 'recommend') renderRecommend();
       else renderDiscover();
     });
+    function syncDetailPlayState() {
+      const btn = $('#detailPlay');
+      const wrap = $('#detailCoverWrap');
+      if (!btn || !detailSong) return;
+      const cur = Player.currentSong();
+      const audio = Player.getAudio();
+      const isCurPlaying = !!(cur && String(cur.id) === String(detailSong.id) && audio && !audio.paused && !audio.ended);
+      btn.innerHTML = isCurPlaying
+        ? '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg><span>暂停</span>'
+        : '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M8 5v14l11-7z"/></svg><span>播放</span>';
+      if (wrap) wrap.classList.toggle('is-playing', isCurPlaying);
+    }
+    window.__syncDetailPlay = syncDetailPlayState;
+    syncDetailPlayState();
+
     // 按钮闭包统一读 detailSong（切歌时 updateDetailForSong 会更新它），避免操作上一首歌
     $('#detailPlay').addEventListener('click', () => {
       const s = detailSong;
       if (!s) return;
+      const cur = Player.currentSong();
+      if (cur && String(cur.id) === String(s.id)) {
+        Player.toggle();
+        setTimeout(syncDetailPlayState, 50);
+        return;
+      }
       const queue = list && list.length ? list : Player.getQueue().map(q => q.song);
       const arr = queue && queue.length ? queue : [s];
       const idx = Math.max(0, arr.findIndex(x => String(x.id) === String(s.id)));
       Player.setQueue(arr, idx);
       updatePlayerBar();
+      setTimeout(syncDetailPlayState, 80);
       showToast('开始播放');
     });
     $('#detailLike').addEventListener('click', () => {
@@ -2485,6 +2621,7 @@ const App = (() => {
       $('#playBtn').innerHTML = info.playing
         ? '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>'
         : '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>';
+      if (currentView === 'detail' && window.__syncDetailPlay) window.__syncDetailPlay();
     }
     if (info.playing === false) saveSessionNow(); // 暂停时立即记录（进度/切歌状态）
     if (info.loading !== undefined) {
@@ -2852,8 +2989,32 @@ const App = (() => {
         commitSearch();
       }
     });
-    input.addEventListener('input', doSuggest);
-    input.addEventListener('focus', () => { if (input.value.trim()) doSuggest(); });
+    function renderHistorySuggest() {
+      const hist = searchHistory().slice(0, 8);
+      if (!hist.length) { closeSuggest(); return; }
+      suggestWords = hist;
+      suggestActive = -1;
+      panel.innerHTML = `<div class="suggest-head"><span>最近搜索</span></div>` + hist.map((w, i) =>
+        `<div class="suggest-item" data-i="${i}" role="option"><svg class="sg-mark" viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg><span>${esc(w)}</span></div>`
+      ).join('');
+      panel.classList.add('open');
+      $$('#suggestPanel .suggest-item').forEach(it => {
+        it.addEventListener('mousedown', e => {
+          e.preventDefault();
+          const w = suggestWords[parseInt(it.dataset.i)];
+          if (w) { input.value = w; box.classList.toggle('has-text', !!w); closeSuggest(); doSearch(w); }
+        });
+      });
+    }
+
+    input.addEventListener('input', () => {
+      if (!input.value.trim()) { suggestSeq++; renderHistorySuggest(); return; }
+      doSuggest();
+    });
+    input.addEventListener('focus', () => {
+      if (input.value.trim()) doSuggest();
+      else renderHistorySuggest();
+    });
     document.addEventListener('mousedown', e => {
       if (!box.contains(e.target)) closeSuggest();
     });
@@ -2900,7 +3061,8 @@ const App = (() => {
 
     // 抽屉
     $('#playlistBtn').addEventListener('click', () => { updateDrawer(); $('#playlistDrawer').classList.toggle('open'); });
-    $('#queueBtn').addEventListener('click', () => { updateDrawer(); $('#playlistDrawer').classList.toggle('open'); });
+    const qBtn = $('#queueBtn');
+    if (qBtn) qBtn.addEventListener('click', () => { updateDrawer(); $('#playlistDrawer').classList.toggle('open'); });
     $('#closeDrawer').addEventListener('click', () => $('#playlistDrawer').classList.remove('open'));
 
     // 键盘快捷键（排除 Alt/Ctrl/Meta 组合：Alt+方向键是页面导航，避免切歌冲突）
@@ -3045,7 +3207,9 @@ const App = (() => {
     try { applyWeatherFx((Store.getSettings() || {}).weatherFx || 'none'); } catch (e) { Logger.warn('init', '恢复动态效果失败', e); }
     Player.setCallbacks(onPlayerUpdate, onSongChange);
     Player.setExtender(extendQueueWithReco);
+    Player.setOnNoSource(markSongUnplayable);
     bindEvents();
+    initSidebarUX();
     startLyricSync();
     // 桌面歌词推送由 DesktopLyric 内部管理：开启歌词窗才启动 interval，关闭即停
 

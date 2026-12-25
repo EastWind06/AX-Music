@@ -18,8 +18,31 @@ const Player = (() => {
   let pendingSeek = 0;     // 启动恢复时待跳转的进度
   let extender = null;     // 队列快耗尽时的自动续播回调（QQ 音乐式：放完自动接新歌）
   let extending = false;   // 防止并发扩展
+  let autoSkipOnNoSource = false; // 推荐/漫游播放时遇暂无音源自动跳下一首
+  let onNoSourceCb = null; // 通知上层记录不可播歌曲（避免推荐重复推）
+  let prefetchTimer = null;
 
   audio.volume = 0.7;
+
+  /** 预取下一首播放链接：当前歌曲稳定播放 2.5s 后静默预热，切歌秒播 */
+  function schedulePrefetchNext() {
+    clearTimeout(prefetchTimer);
+    if (!queue.length || mode === 'single') return;
+    const nextIdx = mode === 'shuffle' ? -1 : (current + 1) % queue.length;
+    if (nextIdx < 0 || nextIdx === current) return;
+    const nextItem = queue[nextIdx];
+    if (!nextItem || !nextItem.song || nextItem.url || nextItem._prefetching) return;
+    prefetchTimer = setTimeout(() => {
+      if (!queue[nextIdx] || queue[nextIdx] !== nextItem || nextItem.url || nextItem._prefetching) return;
+      nextItem._prefetching = true;
+      Promise.resolve(MusicAPI.getSongUrl(nextItem.song.id, nextItem.song))
+        .then(u => { if (u && queue.includes(nextItem)) nextItem.url = u; })
+        .catch(() => {})
+        .finally(() => { nextItem._prefetching = false; });
+    }, 2500);
+  }
+  function setAutoSkipNoSource(on) { autoSkipOnNoSource = !!on; }
+  function setOnNoSource(fn) { onNoSourceCb = typeof fn === 'function' ? fn : null; }
 
   /** 队列只剩最后 3 首时触发一次扩展（异步、去重防抖） */
   function maybeExtend() {
@@ -196,10 +219,12 @@ const Player = (() => {
     };
   }
 
-  /** 与洛雪一致：音源无效只提示，不强行切歌、不替换成演示曲 */
+  /** 音源无效处理：通知上层记录黑名单；漫游/推荐模式下自动跳过（最多连跳 3 首防死循环） */
   function showNoSource(reason) {
+    const failedSong = currentSong();
     loadToken++;
     clearTimeout(audio._validityTimer);
+    clearTimeout(prefetchTimer);
     if (audio._errorHandler) {
       audio.removeEventListener('error', audio._errorHandler);
       audio._errorHandler = null;
@@ -207,6 +232,18 @@ const Player = (() => {
     audio.pause();
     audio.removeAttribute('src');
     audio.load();
+    if (onNoSourceCb && failedSong) {
+      try { onNoSourceCb(failedSong, reason); } catch (e) {}
+    }
+    if (autoSkipOnNoSource && queue.length > 1 && loadFailCount < 3) {
+      loadFailCount++;
+      if (typeof showToast === 'function') {
+        showToast(reason === 'mismatch' ? '跳过非原唱版本，切换下一首' : '暂无音源，已自动切换下一首');
+      }
+      onUpdate({ playing: false, loading: false });
+      setTimeout(() => next(false), 320);
+      return;
+    }
     if (typeof showToast === 'function') {
       // 音源只给了同名错版（现场/翻唱/DJ 版）时，宁可不出声也不冒充原曲
       showToast(reason === 'mismatch' ? '未找到原版音源，已跳过非原唱版本' : '该歌曲暂无音源');
@@ -214,11 +251,32 @@ const Player = (() => {
     onUpdate({ playing: false, loading: false });
   }
 
-  function handleLoadFailure(url) {
-    if (!queue[current] || queue[current].url !== url) return;
-    queue[current].url = null;
+  async function handleLoadFailure(url) {
+    const item = queue[current];
+    if (!item || item.url !== url) return;
+    item.url = null;
     // 让 API 层也失效这首歌的缓存链接，下次重试会重新获取
-    if (MusicAPI.invalidateSongUrl) MusicAPI.invalidateSongUrl(queue[current].song);
+    if (MusicAPI.invalidateSongUrl) MusicAPI.invalidateSongUrl(item.song);
+    // 若 CDN 链接返回 403/404 或失效，自动跨平台重取一次备用链接，避免直接报暂无音源
+    if (!item._retriedUrl && item.song && item.song.online && !item.song.demo) {
+      item._retriedUrl = true;
+      const token = loadToken;
+      onUpdate({ loading: true });
+      try {
+        const freshUrl = await MusicAPI.getSongUrl(item.song.id, item.song, {
+          forceFresh: true,
+          excludeUrl: url,
+          skipPrimary: true
+        });
+        if (token !== loadToken || queue[current] !== item) return;
+        if (freshUrl && freshUrl !== url) {
+          item.url = freshUrl;
+          loadCurrent(true);
+          return;
+        }
+      } catch (e) { /* 回落提示 */ }
+      if (token !== loadToken || queue[current] !== item) return;
+    }
     showNoSource();
   }
 
@@ -249,7 +307,11 @@ const Player = (() => {
     next(false);
   });
 
-  audio.addEventListener('play', () => { loadFailCount = 0; onUpdate({ playing: true, loading: false }); });
+  audio.addEventListener('play', () => {
+    loadFailCount = 0;
+    onUpdate({ playing: true, loading: false });
+    schedulePrefetchNext();
+  });
   audio.addEventListener('pause', () => onUpdate({ playing: false }));
 
   function setCallbacks(update, songChange) {
@@ -260,6 +322,6 @@ const Player = (() => {
     setQueue, addToQueue, play, pause, toggle, next, prev, playAt,
     seek, setVolume, setMode, getMode, getQueue, getCurrentIndex,
     currentSong, getAudio, setCallbacks, fmtTime, restore, getState,
-    setExtender
+    setExtender, setAutoSkipNoSource, setOnNoSource
   };
 })();

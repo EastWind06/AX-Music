@@ -267,10 +267,12 @@ function registerIPC() {
     }
   });
 
-  // 渲染层日志落盘到 app.log（环形：超过 1MB 截断保留后半段）
+  // 渲染层日志落盘到 app.log（打包版写入 userData 避免 app.asar 只读失败；环形超过 1MB 截断保留后半段）
   ipcMain.on('log:write', (e, { level, scope, line }) => {
     try {
-      const logPath = path.join(ROOT_DIR, 'app.log');
+      const logDir = app.isPackaged ? app.getPath('userData') : ROOT_DIR;
+      if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
+      const logPath = path.join(logDir, 'app.log');
       const text = String(line || '').slice(0, 1000) + '\n';
       if (fs.existsSync(logPath) && fs.statSync(logPath).size > 1024 * 1024) {
         const prev = fs.readFileSync(logPath, 'utf8');
@@ -280,7 +282,18 @@ function registerIPC() {
     } catch (err) { /* 日志写入失败不影响主流程 */ }
   });
 
-  ipcMain.handle('shell:openExternal', (e, url) => shell.openExternal(url));
+  ipcMain.handle('shell:openExternal', (e, url) => {
+    try {
+      const parsed = new URL(String(url || ''));
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        console.warn('[Security] 拦截非法外链协议:', parsed.protocol);
+        return false;
+      }
+      return shell.openExternal(parsed.toString());
+    } catch (_) {
+      return false;
+    }
+  });
 }
 
 module.exports = { registerIPC };

@@ -6,9 +6,18 @@
   const $ = s => document.querySelector(s);
   const body = document.body;
   const curRow = $('#dlCurRow');
+  const nextRow = $('#dlNextRow');
   const curBase = $('#dlCurBase');
   const curFill = $('#dlCurFill');
   const nextTxt = $('#dlNextTxt');
+  const THEME_ACCENTS = {
+    jade: '#2ee6a8',
+    coral: '#ff7e67',
+    azure: '#6ea8ff',
+    violet: '#a98eff',
+    amber: '#fbbd36',
+    dark: '#ff7e67'
+  };
 
   let lines = [];          // [{ t: 秒, s: 文本 }]
   let baseTime = 0;
@@ -64,6 +73,7 @@
     const text = cur || (lines.length ? '♪' : '暂无歌词');
     const size = fitSize(text);
     curRow.style.fontSize = size + 'px';
+    if (nextRow) nextRow.style.fontSize = Math.max(16, Math.round(fontSize * 0.65)) + 'px';
     if (force || text !== lastCur) {
       curBase.textContent = text;
       curFill.textContent = text;
@@ -105,6 +115,9 @@
     playing = !!s.playing;
     body.classList.toggle('playing', playing);
     body.classList.toggle('idle', !playing);
+    if (s.theme && THEME_ACCENTS[s.theme]) {
+      document.documentElement.style.setProperty('--dl-accent', THEME_ACCENTS[s.theme]);
+    }
 
     // lines 为 null 表示歌词未变化（增量推送优化），沿用上次数组
     if (Array.isArray(s.lines)) {
@@ -150,11 +163,19 @@
     }
   });
 
+  let sizeTipTimer = null;
   function setSize(v) {
     fontSize = Math.max(22, Math.min(64, v));
     localStorage.setItem('ax-dl-size', String(fontSize));
     lastCur = null;
     renderLines(true);
+    const tip = document.getElementById('dlTip');
+    if (tip) {
+      tip.textContent = `歌词字号：${fontSize}px`;
+      body.classList.add('hint');
+      clearTimeout(sizeTipTimer);
+      sizeTipTimer = setTimeout(() => body.classList.remove('hint'), 1600);
+    }
   }
 
   document.addEventListener('click', e => {

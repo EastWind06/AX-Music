@@ -143,6 +143,16 @@ window.UIUtils = (() => {
     return `<div class="skeleton-list">${rows}</div>`;
   }
 
+  /** 生成歌单卡片网格骨架屏占位（避免宝藏歌单加载时高度跳动） */
+  function skeletonCards(count = 6) {
+    return Array.from({ length: count }, () => `
+      <div class="treasure-card sk-card">
+        <div class="tc-cover sk-box"></div>
+        <div class="sk-box sk-card-title"></div>
+        <div class="sk-box sk-card-sub"></div>
+      </div>`).join('');
+  }
+
   /** 生成统一空状态视图 */
   function emptyStateHtml(title, desc = '', icon = '♪') {
     return `
@@ -151,6 +161,51 @@ window.UIUtils = (() => {
         <div class="empty-title">${esc(title)}</div>
         ${desc ? `<div class="empty-desc">${esc(desc)}</div>` : ''}
       </div>`;
+  }
+
+  /** 初始化侧边栏轻量即时浮层 Tooltip 与展开/收起状态 */
+  function initSidebarUX() {
+    let tipEl = $('#axNavTooltip');
+    if (!tipEl) {
+      tipEl = document.createElement('div');
+      tipEl.id = 'axNavTooltip';
+      tipEl.className = 'ax-nav-tooltip';
+      document.body.appendChild(tipEl);
+    }
+
+    const sidebar = $('#sidebar');
+    const toggleBtn = $('#sidebarToggle');
+    if (sidebar && toggleBtn) {
+      const savedExpanded = localStorage.getItem('ax-sidebar-expanded') === '1';
+      document.body.classList.toggle('sidebar-expanded', savedExpanded);
+      toggleBtn.addEventListener('click', () => {
+        const next = !document.body.classList.contains('sidebar-expanded');
+        document.body.classList.toggle('sidebar-expanded', next);
+        try { localStorage.setItem('ax-sidebar-expanded', next ? '1' : '0'); } catch (_) {}
+        tipEl.classList.remove('show');
+      });
+    }
+
+    const targets = $$('#sidebar .nav-item, #sidebar #sourceQuick, #sidebar #sidebarToggle');
+    targets.forEach(el => {
+      const rawTitle = el.getAttribute('title');
+      if (rawTitle) {
+        el.dataset.tip = rawTitle;
+        el.removeAttribute('title');
+      }
+      el.addEventListener('mouseenter', () => {
+        if (document.body.classList.contains('sidebar-expanded')) return;
+        const text = el.dataset.tip || (el.querySelector('span') && el.querySelector('span').textContent) || '';
+        if (!text) return;
+        const r = el.getBoundingClientRect();
+        tipEl.textContent = text;
+        tipEl.style.top = Math.round(r.top + r.height / 2) + 'px';
+        tipEl.style.left = Math.round(r.right + 10) + 'px';
+        tipEl.classList.add('show');
+      });
+      el.addEventListener('mouseleave', () => tipEl.classList.remove('show'));
+      el.addEventListener('mousedown', () => tipEl.classList.remove('show'));
+    });
   }
 
   return {
@@ -169,6 +224,8 @@ window.UIUtils = (() => {
     applyCoverTint,
     defaultTintFor,
     skeletonSongs,
-    emptyStateHtml
+    skeletonCards,
+    emptyStateHtml,
+    initSidebarUX
   };
 })();

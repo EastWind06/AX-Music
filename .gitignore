@@ -13,3 +13,6 @@ dist/
 # 系统文件
 Thumbs.db
 .DS_Store
+
+# 媒体 / 宣传视频
+*.mp4

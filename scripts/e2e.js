@@ -113,7 +113,14 @@ async function run() {
   startApp();
   const wsUrl = await getWsUrl();
   await wire(wsUrl);
-  await sleep(2500);
+  // 等待渲染层脚本与首屏就绪（冷启动时 NeteaseCloudMusicApi + LX 音源加载可能超过 2.5s）
+  for (let i = 0; i < 20; i++) {
+    try {
+      if (await ev(`typeof MusicAPI !== 'undefined' && typeof Player !== 'undefined'`)) break;
+    } catch (_) {}
+    await sleep(500);
+  }
+  await sleep(1000);
   console.log('已连接，开始回归测试：\n');
 
   // ---- 1. 歌词解析（曾出 bug：两位小数被当千分位、多时间戳丢失、offset 标签挡行）----
