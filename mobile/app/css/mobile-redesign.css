@@ -1,51 +1,65 @@
 /* ===================================================================
-   AX Music Mobile · Lucian Editorial UX/UI Redesign (Synced from PC v2.1.3)
-   暖纸/深曜石双模态 · 悬浮磨砂岛屿 · 触控微交互 · 实时播放态
+   AX Music Mobile · Lucian Editorial UX/UI 全页面统一适配 (v1.4.8)
+   覆盖全部 10 个页面 + 6 套主题 + 全屏播放页 + 所有抽屉/弹窗/操作面板
    =================================================================== */
 
 :root {
   --bg: #F4F2EE;
-  --card: rgba(255, 255, 255, 0.86);
+  --card: rgba(255, 255, 255, 0.90);
   --card-solid: #FFFFFF;
-  --surface-soft: rgba(15, 23, 42, 0.04);
+  --hover: rgba(15, 23, 42, 0.048);
+  --line: rgba(15, 23, 42, 0.075);
   --hairline: rgba(15, 23, 42, 0.075);
-  --rim-light: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --rim-light: inset 0 1px 0 rgba(255, 255, 255, 0.82);
+  --shadow: 0 2px 10px rgba(15, 23, 42, 0.045), 0 1px 2px rgba(15, 23, 42, 0.03);
   --elev-sm: 0 2px 10px rgba(15, 23, 42, 0.045), 0 1px 2px rgba(15, 23, 42, 0.03);
   --elev-md: 0 10px 28px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
   --elev-float: 0 14px 36px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06);
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
-  --glass-bg: rgba(248, 246, 242, 0.78);
+  --glass-bg: rgba(244, 242, 238, 0.84);
+  --brand-glow: color-mix(in srgb, var(--brand) 28%, transparent);
 }
 
-[data-theme="dark"] {
+:root[data-theme="dark"] {
   --bg: #07080D;
-  --card: rgba(20, 22, 31, 0.84);
+  --card: rgba(20, 22, 31, 0.88);
   --card-solid: #14161F;
-  --surface-soft: rgba(255, 255, 255, 0.055);
+  --hover: rgba(255, 255, 255, 0.065);
+  --line: rgba(255, 255, 255, 0.085);
   --hairline: rgba(255, 255, 255, 0.085);
-  --rim-light: inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  --elev-sm: 0 4px 14px rgba(0, 0, 0, 0.28);
-  --elev-md: 0 12px 32px rgba(0, 0, 0, 0.42);
-  --elev-float: 0 16px 42px rgba(0, 0, 0, 0.56);
-  --glass-bg: rgba(13, 15, 22, 0.82);
+  --rim-light: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+  --elev-sm: 0 4px 14px rgba(0, 0, 0, 0.32);
+  --elev-md: 0 12px 32px rgba(0, 0, 0, 0.44);
+  --elev-float: 0 16px 42px rgba(0, 0, 0, 0.58);
+  --glass-bg: rgba(11, 13, 19, 0.86);
+  --brand-glow: color-mix(in srgb, var(--brand) 34%, transparent);
 }
 
-/* ---------- 全局质感与排版 ---------- */
+/* ---------- 全局基础与排版 ---------- */
 body {
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
-.home-hello, .section-title, .np-title, .mini-title {
+.home-hello, .section-title, .page-head h1, .pl-head-name, .sd-title,
+.np-title, .mini-title, .ah-head-info h1, .me-id b {
   letter-spacing: -0.02em;
 }
 
-.chart-no, .np-times {
+.chart-no, .hot-rank, .np-times, .me-stats b {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- 顶部栏：轻磨砂悬浮质感 ---------- */
+/* 保证页面底部不被悬浮迷你播放条与 TabBar 遮挡 */
+@media (max-width: 1024px) {
+  .view {
+    padding-bottom: 42px;
+  }
+}
+
+/* ---------- 顶部栏（轻磨砂悬浮质感） ---------- */
 .topbar {
   background: var(--glass-bg) !important;
   backdrop-filter: blur(22px) saturate(160%);
@@ -55,7 +69,7 @@ body {
 
 .top-logo {
   border-radius: 13px !important;
-  box-shadow: 0 6px 16px color-mix(in srgb, var(--brand) 30%, transparent), var(--rim-light);
+  box-shadow: 0 6px 16px var(--brand-glow), var(--rim-light);
   transition: transform 0.24s var(--ease-spring);
 }
 .top-logo:active { transform: scale(0.92); }
@@ -64,39 +78,35 @@ body {
   background: var(--card) !important;
   border: 1px solid var(--hairline) !important;
   box-shadow: var(--elev-sm), var(--rim-light);
-  transition: transform 0.22s var(--ease-spring), box-shadow 0.22s var(--ease-spring), border-color 0.22s ease;
+  transition: transform 0.22s var(--ease-spring), box-shadow 0.22s ease, border-color 0.22s ease;
 }
 .top-search:active { transform: scale(0.985); }
 
-/* ---------- 发现页大卡（潮趣日推 / 新歌大赏）与实时播放态 ---------- */
+/* ---------- 发现页：双 Hero 大卡 + 实时播放态 ---------- */
 .hero-card {
   position: relative;
   border-radius: 20px !important;
-  border: 1px solid var(--hairline);
-  box-shadow: var(--elev-md), var(--rim-light);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: var(--elev-md), inset 0 1px 0 rgba(255, 255, 255, 0.34);
   overflow: hidden;
-  transition: transform 0.28s var(--ease-spring), box-shadow 0.28s var(--ease-spring), border-color 0.28s ease;
+  transition: transform 0.26s var(--ease-spring), box-shadow 0.26s ease, border-color 0.26s ease;
 }
 .hero-card:active { transform: scale(0.975); }
 
-.hero-card.is-active {
-  border-color: color-mix(in srgb, var(--brand) 48%, transparent);
-  box-shadow: 0 12px 32px color-mix(in srgb, var(--brand) 22%, rgba(0, 0, 0, 0.08)), var(--rim-light);
-}
-
 .hero-card.green.is-active {
-  border-color: rgba(16, 185, 129, 0.55);
-  box-shadow: 0 12px 30px rgba(16, 185, 129, 0.24), var(--rim-light);
+  border-color: rgba(255, 255, 255, 0.52);
+  box-shadow: 0 12px 30px rgba(16, 185, 129, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.hero-card.purple.is-active {
+  border-color: rgba(255, 255, 255, 0.52);
+  box-shadow: 0 12px 30px rgba(124, 92, 247, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
-.hero-card.purple.is-active {
-  border-color: rgba(139, 92, 246, 0.55);
-  box-shadow: 0 12px 30px rgba(139, 92, 246, 0.24), var(--rim-light);
-}
+.hero-txt { padding-right: 4px; }
 
 .hero-play {
-  transition: transform 0.24s var(--ease-spring), box-shadow 0.24s ease, background 0.24s ease;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.16), var(--rim-light);
+  transition: transform 0.24s var(--ease-spring), box-shadow 0.24s ease;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 .hero-play:active { transform: scale(0.88); }
 
@@ -111,43 +121,40 @@ body {
   transition: transform 0.45s var(--ease-spring), box-shadow 0.45s ease;
 }
 .hero-card.is-playing .hero-cover {
-  transform: scale(1.04) translateY(-2px);
-  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.3), 0 0 0 2px rgba(255, 255, 255, 0.38);
+  transform: scale(1.05) translateY(-2px);
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.30), 0 0 0 2px rgba(255, 255, 255, 0.42);
 }
 
 /* 实时播放状态胶囊 + 三柱跃动均衡器 */
 .hero-live-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   margin-top: 6px;
-  padding: 3px 9px 3px 7px;
+  padding: 3px 8px 3px 6px;
   max-width: 100%;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.16);
+  background: rgba(15, 23, 42, 0.20);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.28);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   line-height: 1.2;
-  color: inherit;
-}
-[data-theme="dark"] .hero-live-pill {
-  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
 }
 .hero-live-txt {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 120px;
+  max-width: 112px;
 }
 
 .eq-bars {
   display: inline-flex;
   align-items: flex-end;
   gap: 2px;
-  height: 11px;
+  height: 10px;
   flex-shrink: 0;
 }
 .eq-bars i {
@@ -161,9 +168,8 @@ body {
   animation-play-state: paused;
 }
 .eq-bars i:nth-child(1) { height: 7px; animation-delay: 0s; }
-.eq-bars i:nth-child(2) { height: 11px; animation-delay: 0.22s; }
+.eq-bars i:nth-child(2) { height: 10px; animation-delay: 0.22s; }
 .eq-bars i:nth-child(3) { height: 5px; animation-delay: 0.44s; }
-
 .hero-card.is-playing .eq-bars i,
 .song-row.playing .eq-bars i,
 .chart-row.playing .eq-bars i {
@@ -174,48 +180,72 @@ body {
   0%, 100% { transform: scaleY(0.38); }
   50% { transform: scaleY(1); }
 }
-
 @keyframes ax-hero-pulse {
   0%, 100% { box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18), 0 0 0 0 rgba(255, 255, 255, 0.42); }
   50% { box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22), 0 0 0 7px rgba(255, 255, 255, 0); }
 }
 
-/* ---------- 快捷入口 / 宝藏歌单 / 榜单卡片 ---------- */
-.quick-item {
-  background: var(--card) !important;
-  border: 1px solid var(--hairline) !important;
-  border-radius: 16px !important;
-  box-shadow: var(--elev-sm), var(--rim-light);
-  transition: transform 0.22s var(--ease-spring), box-shadow 0.22s ease;
+/* ---------- 发现页：快捷入口（通透无框玻璃图标，避免拥挤方框） ---------- */
+.quick-grid {
+  gap: 8px !important;
+  margin: 16px 0 8px !important;
 }
-.quick-item:active { transform: scale(0.94); }
+.quick-item {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 8px 2px !important;
+  border-radius: 16px !important;
+  transition: transform 0.22s var(--ease-spring), background 0.2s ease;
+}
+.quick-item:active {
+  transform: scale(0.93);
+  background: var(--hover) !important;
+}
+.quick-ico {
+  border-radius: 16px !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38);
+  transition: transform 0.22s var(--ease-spring);
+}
 
-.pl-card, .chart-card, .set-card, .mypl-card {
+/* ---------- 宝藏歌单 / 搜索歌单 / 我的歌单卡片（统一内边距与细线边框） ---------- */
+.pl-card, .mypl-card {
   background: var(--card) !important;
   border: 1px solid var(--hairline) !important;
   border-radius: 18px !important;
-  box-shadow: var(--elev-sm), var(--rim-light);
+  padding: 8px 8px 11px !important;
+  box-shadow: var(--elev-sm), var(--rim-light) !important;
   transition: transform 0.24s var(--ease-spring), box-shadow 0.24s ease;
 }
 .pl-card:active, .mypl-card:active { transform: scale(0.97); }
-
-.pl-cover {
-  border-radius: 14px !important;
+.pl-cover, .mypl-cover {
+  border-radius: 13px !important;
   overflow: hidden;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08) !important;
 }
+.pl-info { padding: 0 3px !important; }
+.mypl-name, .mypl-meta { padding: 0 3px; }
+.mypl-del { top: 13px !important; right: 13px !important; backdrop-filter: blur(8px); }
 
-/* 榜单行与歌曲行：微交互 + 播放态高亮 */
+/* ---------- 榜单卡片与歌曲列表 ---------- */
+.chart-card, .song-list {
+  background: var(--card) !important;
+  border: 1px solid var(--hairline) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--elev-sm), var(--rim-light) !important;
+}
+.song-list { padding: 4px; }
+
 .chart-row, .song-row {
   border-radius: 12px !important;
-  transition: background 0.2s ease, transform 0.2s var(--ease-spring), box-shadow 0.2s ease;
+  transition: background 0.18s ease, transform 0.18s var(--ease-spring), box-shadow 0.18s ease;
 }
 .chart-row:active, .song-row:active {
   transform: scale(0.985);
-  background: var(--surface-soft);
+  background: var(--hover);
 }
-
 .chart-row.playing {
-  background: color-mix(in srgb, var(--brand) 12%, transparent) !important;
+  background: color-mix(in srgb, var(--brand) 11%, transparent) !important;
   box-shadow: inset 3px 0 0 var(--brand);
 }
 .chart-row.playing .chart-name,
@@ -223,17 +253,344 @@ body {
   color: var(--brand) !important;
   font-weight: 700;
 }
-
 .song-row.playing {
-  background: color-mix(in srgb, var(--brand) 11%, transparent) !important;
+  background: color-mix(in srgb, var(--brand) 10%, transparent) !important;
   box-shadow: inset 3px 0 0 var(--brand);
 }
+.song-row.playing .song-name,
 .song-row.playing .song-title {
   color: var(--brand) !important;
   font-weight: 700;
 }
+.song-cover {
+  border-radius: 11px !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.10);
+}
 
-/* ---------- 悬浮玻璃迷你播放条 ---------- */
+/* ---------- 搜索页（搜索框 / 切换栏 / 历史 / 热搜 / 联想） ---------- */
+.search-wrap {
+  background: var(--card) !important;
+  border: 1px solid var(--hairline) !important;
+  border-radius: 22px !important;
+  box-shadow: var(--elev-sm), var(--rim-light) !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.search-wrap:focus-within {
+  border-color: color-mix(in srgb, var(--brand) 58%, transparent) !important;
+  box-shadow: 0 0 0 3px var(--brand-soft), var(--elev-sm) !important;
+}
+.srch-go {
+  box-shadow: 0 4px 12px var(--brand-glow);
+  transition: transform 0.18s var(--ease-spring);
+}
+.srch-go:active { transform: scale(0.93); }
+
+.scope-seg {
+  background: var(--hover);
+  padding: 3px;
+  border-radius: 14px;
+  border: 1px solid var(--hairline);
+}
+.scope-seg button {
+  background: transparent !important;
+  border-radius: 11px !important;
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+.scope-seg button.on {
+  background: var(--card-solid) !important;
+  color: var(--brand) !important;
+  box-shadow: var(--elev-sm) !important;
+}
+
+.stab {
+  border: 1px solid transparent;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.18s var(--ease-spring);
+}
+.stab:active { transform: scale(0.94); }
+.stab.active {
+  border-color: color-mix(in srgb, var(--brand) 28%, transparent);
+}
+
+.sh-block {
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: 18px;
+  padding: 14px 14px 12px !important;
+  margin-bottom: 12px;
+  box-shadow: var(--elev-sm), var(--rim-light);
+}
+.sh-chip {
+  background: var(--hover) !important;
+  border: 1px solid var(--hairline) !important;
+  transition: transform 0.18s var(--ease-spring), background 0.18s ease;
+}
+.sh-chip:active { transform: scale(0.94); }
+.hot-item {
+  border-radius: 10px;
+  padding: 9px 6px !important;
+  transition: background 0.16s ease;
+}
+
+.suggest-box, .suggest {
+  background: var(--card-solid) !important;
+  border: 1px solid var(--hairline) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--elev-float) !important;
+}
+
+/* ---------- 推荐页与推荐流 ---------- */
+.flow-pill {
+  margin: 10px 0 8px !important;
+  border-radius: 14px !important;
+  background: color-mix(in srgb, var(--brand) 9%, var(--card)) !important;
+  border: 1px solid color-mix(in srgb, var(--brand) 26%, transparent) !important;
+  box-shadow: var(--elev-sm), var(--rim-light);
+}
+.flow-badge {
+  background: var(--brand-soft) !important;
+  color: var(--brand) !important;
+}
+.sec-btn {
+  border: 1px solid var(--hairline) !important;
+  background: var(--card) !important;
+  box-shadow: var(--elev-sm);
+}
+.sec-btn.primary {
+  background: var(--brand) !important;
+  border-color: transparent !important;
+  box-shadow: 0 4px 12px var(--brand-glow);
+}
+.list-more {
+  width: 100% !important;
+  margin: 12px 0 !important;
+  background: var(--card) !important;
+  border: 1px solid var(--hairline) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--elev-sm), var(--rim-light);
+  font-weight: 600;
+}
+
+/* ---------- 我的页 + 设置页 + 音源管理面板 ---------- */
+.me-hero {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 12px 30px var(--brand-glow), inset 0 1px 0 rgba(255, 255, 255, 0.34) !important;
+}
+.me-stats {
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.me-seg {
+  border: 1px solid var(--hairline);
+  background: var(--hover) !important;
+}
+.me-seg button.active {
+  background: var(--card-solid) !important;
+  box-shadow: var(--elev-sm) !important;
+}
+
+.me-entry {
+  background: var(--card) !important;
+  border: 1px solid var(--hairline) !important;
+  box-shadow: var(--elev-sm), var(--rim-light) !important;
+  transition: transform 0.2s var(--ease-spring), background 0.2s ease, border-color 0.2s ease;
+}
+.me-entry.active {
+  background: var(--brand-soft) !important;
+  border-color: color-mix(in srgb, var(--brand) 30%, transparent) !important;
+}
+
+.settings-card {
+  background: var(--card) !important;
+  border: 1px solid var(--hairline) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--elev-sm), var(--rim-light) !important;
+  overflow: hidden;
+}
+.set-btn {
+  border-radius: 10px !important;
+  box-shadow: 0 4px 12px var(--brand-glow);
+  transition: transform 0.18s var(--ease-spring);
+}
+.set-btn:active { transform: scale(0.94); }
+
+.theme-dot {
+  transition: transform 0.2s var(--ease-spring), background 0.2s ease, border-color 0.2s ease;
+}
+.theme-dot:active { transform: scale(0.93); }
+.fx-card {
+  background: var(--hover) !important;
+  border-color: var(--hairline) !important;
+  border-radius: 14px !important;
+}
+.fx-card.active {
+  border-color: var(--brand) !important;
+  background: var(--brand-soft) !important;
+}
+
+.source-row {
+  border-radius: 12px !important;
+  margin-bottom: 4px;
+}
+.sr-btn {
+  background: var(--card-solid);
+  border-color: var(--hairline) !important;
+  border-radius: 9px !important;
+  transition: transform 0.16s var(--ease-spring);
+}
+.sr-btn:active { transform: scale(0.93); }
+.test-grid select, .test-grid input {
+  background: var(--hover) !important;
+  border-color: var(--hairline) !important;
+  border-radius: 10px !important;
+}
+.test-result, .log-box {
+  background: var(--hover) !important;
+  border: 1px solid var(--hairline);
+  border-radius: 12px !important;
+}
+
+/* ---------- 我的歌单 / 歌单详情 / 单曲详情 / 歌手与专辑页 ---------- */
+.pl-name-input, .mypl-create input {
+  background: var(--card) !important;
+  border: 1px solid var(--hairline) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--elev-sm), var(--rim-light);
+}
+.pl-newbtn, .mypl-create-btn, .pl-play, .mypl-playall {
+  box-shadow: 0 8px 20px var(--brand-glow) !important;
+  transition: transform 0.2s var(--ease-spring);
+}
+.pl-newbtn:active, .mypl-create-btn:active, .pl-play:active, .mypl-playall:active {
+  transform: scale(0.96);
+}
+.pl-ghost {
+  background: var(--card) !important;
+  border: 1px solid var(--hairline) !important;
+  box-shadow: var(--elev-sm), var(--rim-light);
+  transition: transform 0.2s var(--ease-spring);
+}
+.pl-ghost:active { transform: scale(0.95); }
+
+/* 修复详情页顶部背景渐变接缝，与暖纸/深曜石底色无缝融合 */
+.pl-bg::after {
+  background: linear-gradient(180deg, rgba(244, 242, 238, 0.24) 0%, rgba(244, 242, 238, 0.62) 48%, var(--bg) 86%) !important;
+}
+.sd-bg::after {
+  background: linear-gradient(180deg, rgba(244, 242, 238, 0.24) 0%, rgba(244, 242, 238, 0.62) 46%, var(--bg) 82%) !important;
+}
+:root[data-theme="dark"] .pl-bg::after {
+  background: linear-gradient(180deg, rgba(7, 8, 13, 0.26) 0%, rgba(7, 8, 13, 0.66) 48%, var(--bg) 86%) !important;
+}
+:root[data-theme="dark"] .sd-bg::after {
+  background: linear-gradient(180deg, rgba(7, 8, 13, 0.26) 0%, rgba(7, 8, 13, 0.68) 46%, var(--bg) 82%) !important;
+}
+
+/* 沉浸式子页面吸顶栏：轻磨砂玻璃代替生硬纯色块 */
+body.immersive-view .sd-head,
+body.immersive-view .page-head {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 1px 0 var(--hairline) !important;
+}
+body.imm-song .sd-tabs {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.page-back, .sd-icon {
+  background: var(--card) !important;
+  border: 1px solid var(--hairline);
+  box-shadow: var(--elev-sm), var(--rim-light) !important;
+  transition: transform 0.18s var(--ease-spring);
+}
+.page-back:active, .sd-icon:active { transform: scale(0.9); }
+
+.sd-cover, .pl-head-cover {
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 20px 46px rgba(0, 0, 0, 0.24) !important;
+}
+.sd-act > svg {
+  background: var(--card) !important;
+  border: 1px solid var(--hairline);
+  box-shadow: var(--elev-sm), var(--rim-light) !important;
+  transition: transform 0.2s var(--ease-spring);
+}
+.sd-act:active > svg { transform: scale(0.9); }
+.sd-act.primary > svg {
+  background: var(--brand) !important;
+  border-color: transparent;
+  box-shadow: 0 8px 20px var(--brand-glow) !important;
+}
+
+.cmt-list {
+  background: var(--card) !important;
+  border: 1px solid var(--hairline) !important;
+  box-shadow: var(--elev-sm), var(--rim-light) !important;
+}
+.cmt-sort {
+  border: 1px solid var(--hairline);
+}
+.cmt-sort button.on {
+  background: var(--card-solid) !important;
+  box-shadow: var(--elev-sm) !important;
+}
+.cmt-more {
+  background: var(--card) !important;
+  border-color: var(--hairline) !important;
+  box-shadow: var(--elev-sm), var(--rim-light);
+}
+
+/* 歌手卡片 / 歌手主页 / 专辑页 */
+.artist-card {
+  background: var(--card) !important;
+  border: 1px solid var(--hairline) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--elev-sm), var(--rim-light) !important;
+  transition: transform 0.2s var(--ease-spring);
+}
+.artist-card:active { transform: scale(0.97); }
+.ah-avatar {
+  border: 2px solid var(--card-solid);
+  box-shadow: var(--elev-md) !important;
+}
+.artist-tabs {
+  gap: 6px;
+}
+.atab {
+  background: var(--card) !important;
+  border: 1px solid var(--hairline) !important;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.18s var(--ease-spring);
+}
+.atab:active { transform: scale(0.95); }
+.atab.active {
+  background: var(--brand) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+  box-shadow: 0 4px 12px var(--brand-glow);
+}
+.album-card {
+  transition: transform 0.2s var(--ease-spring);
+}
+.album-card:active { transform: scale(0.96); }
+.album-cover {
+  border: 1px solid var(--hairline);
+  border-radius: 14px !important;
+  box-shadow: var(--elev-sm) !important;
+}
+.artist-intro {
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: 18px;
+  padding: 14px 16px;
+  box-shadow: var(--elev-sm), var(--rim-light);
+}
+
+/* ---------- 悬浮玻璃迷你播放条与底部导航 ---------- */
 @media (max-width: 767px) {
   .mini-player {
     left: 10px !important;
@@ -245,7 +602,7 @@ body {
     border: 1px solid var(--hairline) !important;
     box-shadow: var(--elev-float), var(--rim-light) !important;
     overflow: hidden;
-    transition: transform 0.26s var(--ease-spring), box-shadow 0.26s ease;
+    transition: transform 0.24s var(--ease-spring), box-shadow 0.24s ease;
   }
   .mini-player:active { transform: scale(0.985); }
 
@@ -259,24 +616,20 @@ body {
 
 .mini-cover {
   border-radius: 11px !important;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
-  transition: transform 0.35s var(--ease-spring);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
 }
 body.is-playing .mini-cover {
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--brand) 36%, rgba(0, 0, 0, 0.24));
+  box-shadow: 0 4px 14px var(--brand-glow);
 }
-
 .mini-btn {
-  transition: transform 0.2s var(--ease-spring), background 0.2s ease;
+  transition: transform 0.18s var(--ease-spring);
 }
 .mini-btn:active { transform: scale(0.86); }
-
 .mini-play {
   background: var(--brand) !important;
   color: #fff !important;
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--brand) 36%, transparent);
+  box-shadow: 0 4px 12px var(--brand-glow);
 }
-
 .mini-progress {
   height: 2.5px !important;
   background: color-mix(in srgb, var(--text) 8%, transparent) !important;
@@ -286,15 +639,13 @@ body.is-playing .mini-cover {
   transition: width 0.25s linear;
 }
 
-/* 底部 Tab 激活态微动效 */
 .tab {
-  position: relative;
-  transition: color 0.2s ease, transform 0.2s var(--ease-spring);
+  transition: color 0.18s ease, transform 0.18s var(--ease-spring);
 }
 .tab:active { transform: scale(0.92); }
 .tab.active svg {
   transform: translateY(-1px) scale(1.06);
-  transition: transform 0.26s var(--ease-spring);
+  transition: transform 0.24s var(--ease-spring);
 }
 
 /* ---------- 全屏沉浸式播放页 (#nowPlaying) 协调优化 ---------- */
@@ -308,56 +659,67 @@ body.is-playing .mini-cover {
   background: radial-gradient(circle at 50% 24%, rgba(0, 0, 0, 0.14) 0%, rgba(7, 8, 13, 0.68) 72%, rgba(7, 8, 13, 0.88) 100%);
   pointer-events: none;
 }
-
 .np-art {
   border-radius: 22px !important;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.12) !important;
-  transition: transform 0.55s var(--ease-spring), box-shadow 0.55s ease;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.14) !important;
+  transition: transform 0.52s var(--ease-spring), box-shadow 0.52s ease;
   transform: scale(0.94);
 }
 .now-playing.playing .np-art {
   transform: scale(1);
-  box-shadow: 0 28px 68px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.18) !important;
+  box-shadow: 0 28px 68px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.20) !important;
 }
-
 .np-icon, .np-ctrl, .np-like {
-  transition: transform 0.2s var(--ease-spring), background 0.2s ease;
+  transition: transform 0.18s var(--ease-spring);
 }
 .np-icon:active, .np-ctrl:active, .np-like:active { transform: scale(0.86); }
-
 .np-play {
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
-  transition: transform 0.24s var(--ease-spring), box-shadow 0.24s ease;
+  transition: transform 0.22s var(--ease-spring);
 }
 .np-play:active { transform: scale(0.9); }
 
-/* 歌词区：清晰层次与柔和上下渐隐 */
 .np-lyric {
   -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 16%, #000 84%, transparent 100%);
   mask-image: linear-gradient(180deg, transparent 0%, #000 16%, #000 84%, transparent 100%);
 }
-.lyric-line {
+.np-lyric .lyric-line {
   color: rgba(255, 255, 255, 0.52) !important;
-  transition: color 0.28s ease, transform 0.28s var(--ease-spring), opacity 0.28s ease;
+  transition: color 0.26s ease, transform 0.26s var(--ease-spring);
 }
-.lyric-line.active {
+.np-lyric .lyric-line.active {
   color: #FFFFFF !important;
   font-weight: 700 !important;
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.38);
 }
 
-/* ---------- 抽屉、操作面板与 Toast ---------- */
-.sheet-card, .action-panel {
+/* ---------- 抽屉、操作面板、弹窗与 Toast ---------- */
+.sheet-mask, .action-mask, .addpl-sheet-mask, .ui-modal {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.sheet-card, .action-panel, .addpl-sheet-panel {
+  background: var(--card-solid) !important;
   border-top-left-radius: 24px !important;
   border-top-right-radius: 24px !important;
   border-top: 1px solid var(--hairline);
-  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.26);
 }
-
+.ui-modal-card, .agreement-card {
+  background: var(--card-solid) !important;
+  border: 1px solid var(--hairline);
+  border-radius: 22px !important;
+  box-shadow: var(--elev-float) !important;
+}
+.as-ico {
+  border: 1px solid var(--hairline);
+  transition: transform 0.18s var(--ease-spring);
+}
+.as-item:active .as-ico { transform: scale(0.9); }
 .toast {
   border-radius: 999px !important;
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.26);
 }
